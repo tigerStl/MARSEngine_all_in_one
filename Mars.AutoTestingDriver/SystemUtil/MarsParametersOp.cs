@@ -314,6 +314,8 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public const string QUERY_MODE = "Mode";
         /// <summary>URL 查询参数名：失败是否继续</summary>
         public const string QUERY_CONTINUE = "Continue";
+        /// <summary>URL 查询参数名：步骤失败是否忽略并继续，对应 IgnoreError</summary>
+        public const string QUERY_IGNORE_ERROR = "IgnoreError";
         /// <summary>URL 查询参数名：当前数据库短名</summary>
         public const string QUERY_CURRENT_DB = "currentDB";
         /// <summary>URL 查询参数名：回调服务器 host:port（可经 URL 编码，如 localhost%3A5000）</summary>
@@ -333,8 +335,10 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public string appId { get; set; }
         /// <summary>执行模式，对应 Mode；缺省 Base</summary>
         public string mode { get; set; }
-        /// <summary>失败是否继续执行后续项，对应 Continue=True|False</summary>
+        /// <summary>失败是否继续执行后续项，对应 Continue=True|False（传入每个 Fold storyboard 的 ExecuteTest）</summary>
         public bool isContinue { get; set; }
+        /// <summary>步骤失败是否忽略并继续，对应 IgnoreError=True|False；缺省 False</summary>
+        public bool ignoreError { get; set; }
         /// <summary>当前数据库短名，对应 currentDB</summary>
         public string currentDB { get; set; }
         /// <summary>
@@ -355,7 +359,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public override string ToString()
         {
             string ids = foldListIds == null ? "" : string.Join(",", foldListIds);
-            return $"{{userName={userName}, uuid={uuid}, command={command}, FoldList=({ids}), app={appId}, Mode={mode}, Continue={isContinue}, currentDB={currentDB}, callBackServer={callBackServer}}}";
+            return $"{{userName={userName}, uuid={uuid}, command={command}, FoldList=({ids}), app={appId}, Mode={mode}, Continue={isContinue}, IgnoreError={ignoreError}, currentDB={currentDB}, callBackServer={callBackServer}}}";
         }
 
         /// <summary>
@@ -516,6 +520,24 @@ namespace Mars.AutoTestingDriver.SystemUtil
                     return false;
                 }
                 isContinue = cont;
+
+                string strIgnore = query.Get(QUERY_IGNORE_ERROR);
+                // IgnoreError 允许缺省为 False，与 Fold / Storyboard URL 行为兼容
+                if (string.IsNullOrWhiteSpace(strIgnore))
+                {
+                    ignoreError = false;
+                }
+                else if (!bool.TryParse(strIgnore.Trim(), out bool ign))
+                {
+                    parseError = $"Parameter [IgnoreError] is not a boolean:[{strIgnore}]";
+                    parseAdvice = "IgnoreError must be True or False";
+                    parseStack = Environment.StackTrace;
+                    return false;
+                }
+                else
+                {
+                    ignoreError = ign;
+                }
 
                 if (!TryParseFoldList(foldListRaw, out List<long> ids, out string foldErr))
                 {

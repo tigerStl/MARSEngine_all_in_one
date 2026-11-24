@@ -21,6 +21,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Messaging;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -5342,6 +5343,9 @@ try{
                 return false;
             }
 
+            int outerClickCount = 1;
+            bool useOuterProcess = TryParseOuterProcessParameter(strParaMeter, out outerClickCount);
+
             bool isOk = false;
             bool isDisplayChild = (strParaMeter ?? "").ToUpper().IndexOf("DEBUG:SHOWCHILD") >= 0;
             System.Windows.Forms.Control targetCntrl = GetToolbar(strobjType, strPegName, strObjName, objProperties, objPegProperties, ref strError, ref isOk,
@@ -5499,14 +5503,19 @@ try{
                 //Thread.Sleep(100);
 
                 MarsWindowsAPIsExtend.WaitForCurrentProcessResponse(2);
-                simpleLog.MarsLoggerSimple.Info("AppsideKeywordDeal_ClickMenuIcon", "before invoke left mouse click");
-                //System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(new Action(() =>
-                targetCntrl.Invoke(new Action(() =>
+                if (useOuterProcess)
                 {
-                    simpleLog.MarsLoggerSimple.Info("AppsideKeywordDeal_ClickMenuIcon", "right before invoke left mouse click");
-                    MarsWindowsAPIsExtend.LeftMouseClick(pt.X, pt.Y);
+                    simpleLog.MarsLoggerSimple.Info("AppsideKeywordDeal_ClickMenuIcon",
+                        $"OutterPocess/OP leftmouseclick via external agent at ({pt.X},{pt.Y}) clickCount={outerClickCount} para=[{strParaMeter}]");
+                    return ClickMenuIconViaExternalAgent(pt.X, pt.Y, outerClickCount, ref strError, ref strStack, ref strAdv);
                 }
-                ));
+
+                simpleLog.MarsLoggerSimple.Info("AppsideKeywordDeal_ClickMenuIcon", "mouse move then left click (outside Invoke)");
+                MarsWindowsAPIsExtend.MoveMouse(pt.X - 5, pt.Y - 5);
+                Thread.Sleep(50);
+                MarsWindowsAPIsExtend.MoveMouse(pt.X, pt.Y);
+                Thread.Sleep(50);
+                MarsWindowsAPIsExtend.LeftMouseClick(pt.X, pt.Y);
                 Thread.Sleep(100);
 
                 return true;
@@ -5517,6 +5526,188 @@ try{
             strAdv = "Mars supports Infragistics, WinForm and WPF controls";
             strStack = MarsErrorStacks.StackTraceDump();
             return false;
+        }
+
+        /// <summary>
+        /// Parameter: OutterPocess | OutterPocess:1 | OutterPocess:2 | OP | OP:1 | OP:2
+        /// (also OutterProces). Data column is not modified.
+        /// </summary>
+        private static bool TryParseOuterProcessParameter(string strParaMeter, out int clickCount)
+        {
+            clickCount = 1;
+            if (string.IsNullOrWhiteSpace(strParaMeter)) return false;
+
+            string p = strParaMeter.Trim();
+            string head;
+            string tail = null;
+            int colon = p.IndexOf(':');
+            if (colon >= 0)
+            {
+                head = p.Substring(0, colon).Trim();
+                tail = p.Substring(colon + 1).Trim();
+            }
+            else
+            {
+                head = p;
+            }
+
+            bool isOuter =
+                string.Equals(head, "OutterPocess", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(head, "OutterProces", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(head, "OP", StringComparison.OrdinalIgnoreCase);
+            if (!isOuter) return false;
+
+            if (!string.IsNullOrEmpty(tail))
+            {
+                if (tail == "2") clickCount = 2;
+                else if (tail == "1") clickCount = 1;
+            }
+
+            simpleLog.MarsLoggerSimple.Info("TryParseOuterProcessParameter",
+                string.Format("para=[{0}] clickCount={1}", strParaMeter, clickCount));
+            return true;
+        }
+
+        private static bool ClickMenuIconViaExternalAgent(int x, int y, int clickCount,
+            ref string strError, ref string strStack, ref string strAdv)
+        {
+            try
+            {
+                if (clickCount <= 0) clickCount = 1;
+                if (clickCount > 2) clickCount = 2;
+
+                string invokeUrl;
+                string cfgErr;
+                if (!TryResolveExternalAgentInvokeUrl(out invokeUrl, out cfgErr))
+                {
+                    strError = cfgErr;
+                    strStack = MarsErrorStacks.StackTraceDump();
+                    strAdv = "Start MarsDefaultAgent so it writes MARSAgent/marsAgent.json next to this DLL";
+                    return false;
+                }
+
+                simpleLog.MarsLoggerSimple.Info("ClickMenuIconViaExternalAgent",
+                    string.Format("OutterProcess url=[{0}] click=({1},{2}) clickCount={3}", invokeUrl, x, y, clickCount));
+
+                string body = string.Format(
+                    "{{\"action\":\"leftmouseclick\",\"payload\":{{\"X\":{0},\"Y\":{1},\"ClickCount\":{2}}}}}",
+                    x, y, clickCount);
+                simpleLog.MarsLoggerSimple.Info("ClickMenuIconViaExternalAgent",
+                    string.Format("POST url=[{0}] body={1}", invokeUrl, body));
+
+                using (var http = new HttpClient())
+                {
+                    http.Timeout = TimeSpan.FromSeconds(30);
+                    using (var content = new StringContent(body, Encoding.UTF8, "application/json"))
+                    {
+                        var resp = http.PostAsync(invokeUrl, content).GetAwaiter().GetResult();
+                        string respText = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult() ?? "";
+                        simpleLog.MarsLoggerSimple.Info("ClickMenuIconViaExternalAgent",
+                            string.Format("status={0} body={1}", (int)resp.StatusCode, respText));
+
+                        if (!resp.IsSuccessStatusCode)
+                        {
+                            strError = string.Format(
+                                "External agent leftmouseclick HTTP {0}: {1}",
+                                (int)resp.StatusCode, respText);
+                            strStack = MarsErrorStacks.StackTraceDump();
+                            strAdv = "Ensure MarsDefaultAgent is running; check MARSAgent/marsAgent.json port";
+                            return false;
+                        }
+
+                        if (respText.IndexOf("\"Success\":false", StringComparison.OrdinalIgnoreCase) >= 0
+                            || respText.IndexOf("\"Success\": false", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            strError = "External agent leftmouseclick failed: " + respText;
+                            strStack = MarsErrorStacks.StackTraceDump();
+                            strAdv = "Check MarsDefaultAgent logs for LeftMouseClick";
+                            return false;
+                        }
+
+                        Thread.Sleep(100);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                strError = string.Format("External agent leftmouseclick exception: {0}", e.Message);
+                strStack = e.Message + "\r\n" + MarsErrorStacks.StackTraceDump();
+                strAdv = "Ensure MarsDefaultAgent is running and MARSAgent/marsAgent.json is present";
+                simpleLog.MarsLoggerSimple.Error("ClickMenuIconViaExternalAgent", strError, e);
+                return false;
+            }
+        }
+
+        private static bool TryResolveExternalAgentInvokeUrl(out string invokeUrl, out string error)
+        {
+            invokeUrl = null;
+            error = null;
+            try
+            {
+                string dllPath = Assembly.GetExecutingAssembly().Location;
+                string dllDir = Path.GetDirectoryName(dllPath);
+                if (string.IsNullOrEmpty(dllDir))
+                {
+                    error = "Cannot resolve executing DLL directory for MARSAgent config";
+                    return false;
+                }
+
+                string marsAgentDir = Path.Combine(dllDir, "MARSAgent");
+                string cfgPath = Path.Combine(marsAgentDir, "marsAgent.json");
+                simpleLog.MarsLoggerSimple.Info("TryResolveExternalAgentInvokeUrl",
+                    string.Format("dllDir=[{0}] cfg=[{1}]", dllDir, cfgPath));
+
+                if (!Directory.Exists(marsAgentDir))
+                {
+                    error = string.Format("MARSAgent directory not found: {0}", marsAgentDir);
+                    return false;
+                }
+
+                if (!File.Exists(cfgPath))
+                {
+                    error = string.Format(
+                        "marsAgent.json not found: {0}. Start MarsDefaultAgent so it writes the listen port.",
+                        cfgPath);
+                    return false;
+                }
+
+                string json = File.ReadAllText(cfgPath, Encoding.UTF8);
+                var ser = new JavaScriptSerializer();
+                var dict = ser.Deserialize<Dictionary<string, object>>(json);
+                if (dict == null)
+                {
+                    error = string.Format("Invalid marsAgent.json: {0}", cfgPath);
+                    return false;
+                }
+
+                string protocol = dict.ContainsKey("protocol") ? Convert.ToString(dict["protocol"]) : "http";
+                string host = dict.ContainsKey("host") ? Convert.ToString(dict["host"]) : "localhost";
+                string path = dict.ContainsKey("path") ? Convert.ToString(dict["path"]) : "/invoke";
+                if (string.IsNullOrWhiteSpace(protocol)) protocol = "http";
+                if (string.IsNullOrWhiteSpace(host)) host = "localhost";
+                if (string.IsNullOrWhiteSpace(path)) path = "/invoke";
+                if (!path.StartsWith("/")) path = "/" + path;
+
+                int port = 0;
+                if (dict.ContainsKey("port"))
+                {
+                    int.TryParse(Convert.ToString(dict["port"]), out port);
+                }
+                if (port <= 0)
+                {
+                    error = string.Format("marsAgent.json missing/invalid port: {0}", cfgPath);
+                    return false;
+                }
+
+                invokeUrl = string.Format("{0}://{1}:{2}{3}", protocol.Trim(), host.Trim(), port, path);
+                return true;
+            }
+            catch (Exception e)
+            {
+                error = string.Format("Failed to read MARSAgent/marsAgent.json: {0}", e.Message);
+                return false;
+            }
         }
 
 

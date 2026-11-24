@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../Mars.ExternalAppAgent"
+		},
+		{
+			"path": "../../../../MARS/Mars.AutoTestingDriver"
+		}
+	],
+	"settings": {}
+}

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../Mars.ExternalAppAgent/Mars.ExternalAppAgent.csproj" />
+  <Project Path="MarsDefaultAgent.csproj" />
+</Solution>

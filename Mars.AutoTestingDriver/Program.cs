@@ -2009,7 +2009,8 @@ namespace Mars.AutoTestingDriver
         /// </summary>
         /// <param name="fromBatch">
         /// true：由 BatchFold 循环调用。日志标明来自 batch；
-        /// 强制 Continue=False / IgnoreError=False，任一 test step 失败即中断该 Fold storyboard，返回后由 BatchFold 跳到下一项。
+        /// Continue / IgnoreError 使用 foldInfo 中的值（来自 BatchFold URL/参数），与单条 Fold 一致。
+        /// 若 IgnoreError=False 且步骤失败：中断该 Fold storyboard，返回后由 BatchFold 跳到下一项。
         /// </param>
         private static int RunFold(MarsFoldURLPara foldInfo, ref bool isExitItself, bool fromBatch = false)
         {
@@ -2037,13 +2038,13 @@ namespace Mars.AutoTestingDriver
                     return MarsDriverConst.exit_code_error_paraFormat;
                 }
 
-                // Batch 调用：强制中断策略——任一 test step 失败即停止本 Fold storyboard
-                bool runContinue = fromBatch ? false : foldInfo.isContinue;
-                bool runIgnoreError = fromBatch ? false : foldInfo.ignoreError;
+                // 与 -S / 单条 Fold 一致：尊重 URL/参数中的 Continue、IgnoreError
+                bool runContinue = foldInfo.isContinue;
+                bool runIgnoreError = foldInfo.ignoreError;
                 if (fromBatch)
                 {
                     Logger.Info("RunFold",
-                        $"origin=BatchFold|force Continue=False IgnoreError=False (URL Continue was {foldInfo.isContinue}, IgnoreError was {foldInfo.ignoreError})");
+                        $"origin=BatchFold|Continue={runContinue}|IgnoreError={runIgnoreError}");
                 }
 
                 // ---- 前置 1：MessageCenter（与 RunTestCaseOrTestStoryBoard 一致）----
@@ -2264,7 +2265,7 @@ namespace Mars.AutoTestingDriver
         /// 从命令行参数数组构建 <see cref="MarsBatchFoldURLPara"/>。
         /// 期望形式（args[0] 已是 userName，arrParameters 为去掉 userName 与 -BatchFold 之后的剩余参数）：
         /// <code>
-        /// -FoldList "(1,323,432,5)" -App 1000074 -Mode Compare -Continue True -CurrentDB MARS2 -CallBackServer localhost:5000 -Uuid 7aae010e-a6f3-45e2-baec-664ecae8a5a2
+        /// -FoldList "(1,323,432,5)" -App 1000074 -Mode Compare -Continue True -IgnoreError True -CurrentDB MARS2 -CallBackServer localhost:5000 -Uuid 7aae010e-a6f3-45e2-baec-664ecae8a5a2
         /// </code>
         /// </summary>
         private static MarsBatchFoldURLPara BuildBatchFoldInfoFromArgs(string userName, string[] arrParameters,
@@ -2299,6 +2300,22 @@ namespace Mars.AutoTestingDriver
                     return null;
                 }
                 info.isContinue = cont;
+
+                string strIgnore = GetParaValueByIdx(arrParameters, "-IgnoreError", "False")
+                    ?? GetParaValueByIdx(arrParameters, "-ignoreError", "False");
+                if (string.IsNullOrWhiteSpace(strIgnore))
+                {
+                    info.ignoreError = false;
+                }
+                else if (!bool.TryParse(strIgnore.Trim(), out bool ign))
+                {
+                    strError = $"Parameter [-IgnoreError] is not a boolean:[{strIgnore}]";
+                    return null;
+                }
+                else
+                {
+                    info.ignoreError = ign;
+                }
 
                 if (!MarsBatchFoldURLPara.TryParseFoldList(info.foldListRaw, out List<long> ids, out string foldErr))
                 {
@@ -2369,8 +2386,10 @@ namespace Mars.AutoTestingDriver
         /// 流程：
         /// 1. 获得 EngineSvc API base URL（callBackServer 优先）
         /// 2. 调用 <c>GET /MarsEngine/StoryboardListByFoldList?foldList=...&amp;currentDBIdx=...</c>（调用前必须写 log）
-        /// 3. 按返回的 storyboardList（保持 FoldList 顺序）循环调用 <see cref="RunFold"/>(fromBatch=true)
-        /// 4. 任一 Fold storyboard 的 test step 失败：中断该 Fold SB，直接跳到下一项（不中止整个 batch）
+        /// 3. 按返回的 storyboardList（保持 FoldList 顺序）循环调用 <see cref="RunFold"/>(fromBatch=true)，
+        ///    并将 BatchFold 的 Continue / IgnoreError 传入每个 Fold storyboard 的 ExecuteTest
+        /// 4. 若 IgnoreError=False 且某 Fold SB 步骤失败：中断该 Fold SB，再跳到下一项（不中止整个 batch）；
+        ///    若 IgnoreError=True：该 Fold SB 内跳过失败步骤继续跑完，再进入下一项
         /// </para>
         /// </summary>
         /// <param name="batchFoldInfo">已校验的 BatchFold 参数</param>
@@ -2472,7 +2491,8 @@ namespace Mars.AutoTestingDriver
 
                 // --------------------------------------------------------------------------------
                 // 步骤 3：按 API 返回顺序循环调用 Fold-storyboard（RunFold fromBatch=true）
-                //   - 任一 test step 失败：RunFold 中断该 Fold SB，本循环跳到下一项
+                //   - Continue / IgnoreError 来自 BatchFold 参数，传给 ExecuteTest
+                //   - IgnoreError=False 且步骤失败：中断该 Fold SB，本循环跳到下一项
                 //   - 日志标明 origin=BatchFold / fromBatch
                 // --------------------------------------------------------------------------------
                 string defaultAppId = batchFoldInfo.appId;
@@ -2664,7 +2684,7 @@ namespace Mars.AutoTestingDriver
                     return false;
                 }
 
-                // 组装与单条 Fold 同形的参数；Continue/IgnoreError 在 RunFold(fromBatch) 内强制为 False
+                // 组装与单条 Fold 同形的参数；Continue/IgnoreError 来自 BatchFold URL/启动参数
                 var foldInfo = new MarsFoldURLPara
                 {
                     userName = batchFoldInfo.userName,
@@ -2674,8 +2694,8 @@ namespace Mars.AutoTestingDriver
                     storyBoardId = storyboardId.ToString(),
                     appId = defaultAppId,
                     mode = string.IsNullOrWhiteSpace(defaultMode) ? "Base" : defaultMode,
-                    isContinue = false,
-                    ignoreError = false,
+                    isContinue = batchFoldInfo.isContinue,
+                    ignoreError = batchFoldInfo.ignoreError,
                     currentDB = batchFoldInfo.currentDB,
                     callBackServer = batchFoldInfo.callBackServer,
                     isOk = true
@@ -2869,6 +2889,12 @@ namespace Mars.AutoTestingDriver
 
         private static bool StartMessageCenter(ref string strError)
         {
+            // Temporarily disabled: MarsCoreMessageCenter requires .NET 6; host may only have 8/10.
+            // Keep implementation below for re-enable later.
+            Console.WriteLine("StartMessageCenter skipped (MarsCoreMessageCenter .NET Core launch disabled).");
+            Logger.Info("StartMessageCenter", "skipped: MarsCoreMessageCenter .NET Core launch is temporarily disabled");
+            return true;
+            /*
             /// 判断message center是否已经启动
             /// 
             Process[] arrP = Process.GetProcessesByName(MarsCoreMessageCenterConst.cnst_MESSAGECENTER_NAME);
@@ -2887,6 +2913,7 @@ namespace Mars.AutoTestingDriver
             Process p = Process.Start(strPath);
             Thread.Sleep(1000);
             return true;
+            */
         }
 
         private static int RunTestCaseOrTestStoryBoard(string strCurMarsAccount, string[] arrParameters, ref bool isExitItself)
