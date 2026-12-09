@@ -320,6 +320,8 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public const string QUERY_CURRENT_DB = "currentDB";
         /// <summary>URL 查询参数名：回调服务器 host:port（可经 URL 编码，如 localhost%3A5000）</summary>
         public const string QUERY_CALLBACK_SERVER = "callBackServer";
+        /// <summary>URL 查询参数名：批次 Id，对应 BatchId（回写 T_FOLDER_BATCH_EXECUTION 必需）</summary>
+        public const string QUERY_BATCH_ID = "BatchId";
 
         /// <summary>MARS 登录用户名，对应 userName</summary>
         public string userName { get; set; }
@@ -346,6 +348,10 @@ namespace Mars.AutoTestingDriver.SystemUtil
         /// Uri.Query 解析后一般为解码值，例如 "localhost:5000"。
         /// </summary>
         public string callBackServer { get; set; }
+        /// <summary>
+        /// Web 侧 T_FOLDER_BATCH.BATCH_ID。RunFold 通过 batchFolderStatusUpdate 回写执行行时必需。
+        /// </summary>
+        public long batchId { get; set; }
 
         /// <summary>解析是否成功</summary>
         public bool isOk { get; set; }
@@ -359,7 +365,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public override string ToString()
         {
             string ids = foldListIds == null ? "" : string.Join(",", foldListIds);
-            return $"{{userName={userName}, uuid={uuid}, command={command}, FoldList=({ids}), app={appId}, Mode={mode}, Continue={isContinue}, IgnoreError={ignoreError}, currentDB={currentDB}, callBackServer={callBackServer}}}";
+            return $"{{userName={userName}, uuid={uuid}, command={command}, FoldList=({ids}), app={appId}, Mode={mode}, Continue={isContinue}, IgnoreError={ignoreError}, currentDB={currentDB}, callBackServer={callBackServer}, BatchId={batchId}}}";
         }
 
         /// <summary>
@@ -461,6 +467,11 @@ namespace Mars.AutoTestingDriver.SystemUtil
                 strError = "Parameter [callBackServer] from URL is empty or null";
                 return false;
             }
+            if (batchId <= 0)
+            {
+                strError = "Parameter [BatchId] from URL is empty or invalid";
+                return false;
+            }
             return true;
         }
 
@@ -474,6 +485,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
             isOk = false;
             parseError = parseAdvice = parseStack = null;
             foldListIds = null;
+            batchId = 0;
             try
             {
                 if (string.IsNullOrWhiteSpace(strURI))
@@ -503,6 +515,12 @@ namespace Mars.AutoTestingDriver.SystemUtil
                 currentDB = query.Get(QUERY_CURRENT_DB);
                 // HttpUtility.ParseQueryString 会自动 URL-decode，localhost%3A5000 -> localhost:5000
                 callBackServer = query.Get(QUERY_CALLBACK_SERVER);
+
+                string strBatchId = query.Get(QUERY_BATCH_ID) ?? query.Get("batchId");
+                if (!string.IsNullOrWhiteSpace(strBatchId) && long.TryParse(strBatchId.Trim(), out long parsedBatchId))
+                    batchId = parsedBatchId;
+                else
+                    batchId = 0;
 
                 string strContinue = query.Get(QUERY_CONTINUE);
                 if (string.IsNullOrWhiteSpace(strContinue))
@@ -609,6 +627,15 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public string currentDB { get; set; }
         /// <summary>回调服务器，ParseQueryString 后一般为解码值，如 localhost:5000</summary>
         public string callBackServer { get; set; }
+        /// <summary>
+        /// BatchFold 上下文：当前 Folder Id。单条 -Fold 模式为 0。
+        /// 用于 RunFold 调用 batchFolderStatusUpdate。
+        /// </summary>
+        public long foldId { get; set; }
+        /// <summary>
+        /// BatchFold 上下文：T_FOLDER_BATCH.BATCH_ID。单条 -Fold 模式为 0。
+        /// </summary>
+        public long batchId { get; set; }
 
         public bool isOk { get; set; }
         public string parseError { get; set; }
@@ -617,7 +644,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
 
         public override string ToString()
         {
-            return $"{{userName={userName}, uuid={uuid}, command={command}, storyBoardName={storyBoardName}, storyBoardId={storyBoardId}, app={appId}, Mode={mode}, Continue={isContinue}, IgnoreError={ignoreError}, currentDB={currentDB}, callBackServer={callBackServer}}}";
+            return $"{{userName={userName}, uuid={uuid}, command={command}, storyBoardName={storyBoardName}, storyBoardId={storyBoardId}, app={appId}, Mode={mode}, Continue={isContinue}, IgnoreError={ignoreError}, currentDB={currentDB}, callBackServer={callBackServer}, foldId={foldId}, BatchId={batchId}}}";
         }
 
         public bool Validate(ref string strError, ref string strAdv, ref string strStack)

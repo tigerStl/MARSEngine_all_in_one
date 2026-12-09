@@ -1315,7 +1315,13 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                             Logger.Error("ExecuteTest", strTmpError = string.Format("Error find when for Run Order:[{0}],Error:[{1}]", storyBoardInfo.AssignedTestObjectFromDB.RUN_ORDER + "", strError));
                             ConsoleLog.IntimeLog(strTmpError);
 
-                            if (!(StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk))
+                            // Fold / BatchFold：出错直接跳过本 Folder，不弹 TestStepsNavigator / MarsError 对话框
+                            bool isFoldOrBatchFold = AutoTestingDriverEntry.IsFoldOrBatchFoldMode;
+                            bool isBatchFolderStoryboard = AutoTestingDriverEntry.CurrentBatchFoldInfo != null
+                                && AutoTestingDriverEntry.CurrentBatchFoldInfo.isOk;
+
+                            if (!isFoldOrBatchFold
+                                && !(StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk))
                             {
                                 MarsWindowsAPIs.AttachConsole(-1);
                                 var curConsoleWindow = MarsWindowsAPIs.GetConsoleWindow();
@@ -1354,6 +1360,17 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                             currentStoryboardMgr.UpdateTestCaseLoopResult(storyBoardInfo.AssignedTestObjectFromDB.TEST_CASE_ID, 2, 1, strError);
                             currentStoryboardMgr.UpdateTestReportResult(2, strError);
 
+                            // 单条 Fold，以及 BatchFold 但未 Ignore：不弹窗，中止本 Folder。
+                            // BatchFold 且 Ignore：继续到下面的依赖更新，与普通 storyboard 同一位置调用。
+                            if (isFoldOrBatchFold && !(isBatchFolderStoryboard && isIgnore))
+                            {
+                                Logger.Info("ExecuteTest",
+                                    $"Fold/BatchFold mode|skip dialog and abort this folder storyboard|runOrder={storyBoardInfo.AssignedTestObjectFromDB.RUN_ORDER}|error=[{strError}]");
+                                ConsoleLog.IntimeLog("\tFold/BatchFold: skip dialog, abort this folder. Error:[{0}]", strError);
+                                ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
+                                return false;
+                            }
+
                             NotifyMarsForUpdate(currentStoryboardMgr.currentTestStoryboardIdAsInt);
                             hdl = MarsEnginer.windowsWrapper.SystemUtil.MarsWindowsAPIs.GetConsoleWindow();
                             ConsoleLog.IntimeLog("\tGetConsoleWindow handle:[{0}]", hdl + "");
@@ -1370,12 +1387,18 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
 
                             // change all 
                             /// 1, change current storyboard status and other depended storyboars
-                            ///                     
-                            if (!(ChangeStoryboardAndItsDepends(storyBoardInfo, lstAllStoryboardToExecute, ref strError, ref strAdv, ref strStack, strCurrentDB)))
+                            /// BatchFold 不修改 run type，走 StoryboardFullVisionForFolderBatch
+                            bool dependsUpdated = isBatchFolderStoryboard
+                                ? ChangeStoryboardAndItsDependsForFolderBatch(storyBoardInfo, lstAllStoryboardToExecute, ref strError, ref strAdv, ref strStack, strCurrentDB)
+                                : ChangeStoryboardAndItsDepends(storyBoardInfo, lstAllStoryboardToExecute, ref strError, ref strAdv, ref strStack, strCurrentDB);
+                            if (!dependsUpdated)
                             {
                                 ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
-                                MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", 
-                                    strStack, StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                if (!isBatchFolderStoryboard)
+                                {
+                                    MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A",
+                                        strStack, StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                }
                                 //System.Windows.Forms.MessageBox.Show(string.Format("Test cases failed, with Error:[{0}], and can't change depends storyboards \r\n{1}", strTmpError, strError), "ERROR", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error, System.Windows.Forms.MessageBoxDefaultButton.Button1, System.Windows.Forms.MessageBoxOptions.DefaultDesktopOnly);
                                 return false;
                             }
@@ -1522,6 +1545,65 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 Logger.logEnd("ChangeStoryboardAndItsDepends");
             }
             
+        }
+
+        /// <summary>
+        /// Folder Batch 更新当前 storyboard 及其后续依赖。
+        /// 走 <c>MarsEngine/update/StoryboardFullVisionForFolderBatch</c>，不修改 run type。
+        /// </summary>
+        private static bool ChangeStoryboardAndItsDependsForFolderBatch(ExecutableTestStoryBoard storyBoardInfo,
+            List<ExecutableTestStoryBoard> lstAllStoryboardToExecute,
+            ref string strError, ref string strAdv, ref string strStack,
+            string strdBIdx,
+            string strDefaultAction = "SKIP")
+        {
+            Logger.logBegin("ChangeStoryboardAndItsDependsForFolderBatch", string.Format("all storyboards:[{0}]", lstAllStoryboardToExecute.Count));
+            if (storyBoardInfo == null) return true;
+            if (storyBoardInfo.AssignedTestObjectFromDB == null) return true;
+            try
+            {
+                List<ExecutableTestStoryBoard> dependsStoryboards = new List<ExecutableTestStoryBoard>();
+                dependsStoryboards.Add(storyBoardInfo);
+                bool isRequireDependsUpdate = GetDependedStoryboards(storyBoardInfo, lstAllStoryboardToExecute, dependsStoryboards);
+                Logger.Info("\t", string.Format("Count to deal change depends:[{0}]", dependsStoryboards.Count));
+                if (isRequireDependsUpdate)
+                {
+                    if (!B_V_STORYBOARD_TEST_FULLVISION.UpdateDependsForFolderBatch(dependsStoryboards.Select(p => p.AssignedTestObjectFromDB), strDefaultAction,
+                        strDefaultAction, ref strError, strdBIdx))
+                    {
+                        Logger.Error("ChangeStoryboardAndItsDependsForFolderBatch", strError);
+                        strError = Resources.mars_exe_sb_cannot_update_depends_status;
+                        strAdv = "";
+                        StackFrame stck = new StackFrame();
+                        strStack = MarsErrorStacks.StackTraceDump();
+                        return false;
+                    }
+                    foreach (var itm in dependsStoryboards)
+                    {
+                        if (itm == null) continue;
+                        if (itm.AssignedTestObjectFromDB == null) continue;
+                        Logger.Info("\t", string.Format("Change display name from [{0}] to [{1}] on run_order:[{2}]",
+                            itm.AssignedTestObjectFromDB.DISPLAY_NAME,
+                            strDefaultAction,
+                            itm.AssignedTestObjectFromDB.RUN_ORDER));
+                        itm.AssignedTestObjectFromDB.DISPLAY_NAME = strDefaultAction;
+                    }
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                Logger.Error("ChangeStoryboardAndItsDependsForFolderBatch", e.Message, e);
+                strError = Resources.mars_exe_sb_exception_update_depends_status;
+                strAdv = "";
+                StackFrame stck = new StackFrame();
+                strStack = e.StackTrace;
+                return false;
+            }
+            finally
+            {
+                Logger.logEnd("ChangeStoryboardAndItsDependsForFolderBatch");
+            }
         }
 
         private static bool GetDependedStoryboards(ExecutableTestStoryBoard storyBoardInfo, List<ExecutableTestStoryBoard> lstAllStoryboardToExecute, List<ExecutableTestStoryBoard> dependsStoryboards)

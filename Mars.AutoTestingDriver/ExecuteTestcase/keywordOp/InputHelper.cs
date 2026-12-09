@@ -16,6 +16,138 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase.keywordOp
     {
         private static MLogger Logger = MLogger.GetLogger(typeof(InputHelper));
         public const string cnstClickAtOffset_fromCurpos = "offset_fromCurPos";
+        public const string cnstClickAtAbsPos = "absPos";
+
+        /// <summary>
+        /// True when Parameter contains absPos / ABSPOS / ABS_POS (tokenized by ';' or ',').
+        /// </summary>
+        internal static bool IsClickAtAbsPosParameter(string strParaMeter)
+        {
+            if (string.IsNullOrWhiteSpace(strParaMeter)) return false;
+            string[] tokens = strParaMeter.Split(new char[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in tokens)
+            {
+                string tok = (raw ?? "").Trim();
+                if (string.Equals(tok, cnstClickAtAbsPos, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(tok, "ABSPOS", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(tok, "ABS_POS", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Click at absolute screen coordinates from Driver process (no inject).
+        /// Parameter: absPos[,|;LEFT_CLICK|RIGHT_CLICK|LEFT_DBL_CLICK]
+        /// Data: x,y (absolute screen pixels)
+        /// </summary>
+        internal static bool DoClickAtAbsPos(string keyWordsName, long stepId,
+            string strParaMeter, string strData,
+            string pegName, string objName,
+            ref string strError, ref MARSDealResult dealResult)
+        {
+            Logger.logBegin("DoClickAtAbsPos", $"{keyWordsName}|{stepId}|{strData}|{strParaMeter}|peg:{pegName}|obj:{objName}|");
+            try
+            {
+                if (dealResult == null)
+                    dealResult = new MARSDealResult();
+
+                if (!IsClickAtAbsPosParameter(strParaMeter))
+                {
+                    strError = $"parameter is wrong, expected contains：{cnstClickAtAbsPos}，but it is：{strParaMeter}";
+                    dealResult.ActualInputData = $"{strParaMeter}:{strData}";
+                    dealResult.ReturnedData = $"FAILED,{strError}";
+                    dealResult.ResultMessage = $"FAILED,{strError}";
+                    dealResult.ErrorMessage = $"FAILED,{strError}";
+                    dealResult.AckTime = DateTime.Now;
+                    Logger.Error("DoClickAtAbsPos", strError, Environment.StackTrace);
+                    return false;
+                }
+
+                if (string.IsNullOrEmpty(strData))
+                {
+                    strError = "Data should not empty, should be x,y (absolute screen)";
+                    dealResult.ActualInputData = $"{strParaMeter}:{strData}";
+                    dealResult.ReturnedData = $"FAILED,{strError}";
+                    dealResult.ResultMessage = $"FAILED,{strError}";
+                    dealResult.ErrorMessage = $"FAILED,{strError}";
+                    dealResult.AckTime = DateTime.Now;
+                    Logger.Error("DoClickAtAbsPos", strError, Environment.StackTrace);
+                    return false;
+                }
+
+                // Prefer comma (AppSide absPos); also accept colon like offset_fromCurPos.
+                char sep = strData.IndexOf(',') >= 0 ? ',' : ':';
+                string[] arrXY = strData.Split(new char[] { sep }, StringSplitOptions.RemoveEmptyEntries);
+                if (arrXY.Length != 2)
+                {
+                    strError = $"Data format is wrong, expected is x,y (absolute screen), but it is {strData}";
+                    dealResult.ActualInputData = $"{strParaMeter}:{strData}";
+                    dealResult.ReturnedData = $"FAILED,{strError}";
+                    dealResult.ResultMessage = $"FAILED,{strError}";
+                    dealResult.ErrorMessage = $"FAILED,{strError}";
+                    dealResult.AckTime = DateTime.Now;
+                    Logger.Error("DoClickAtAbsPos", strError, Environment.StackTrace);
+                    return false;
+                }
+                if (!int.TryParse(arrXY[0].Trim(), out int x) || !int.TryParse(arrXY[1].Trim(), out int y))
+                {
+                    strError = $"X/Y are not valid integers, Data={strData}";
+                    dealResult.ActualInputData = $"{strParaMeter}:{strData}";
+                    dealResult.ReturnedData = $"FAILED,{strError}";
+                    dealResult.ResultMessage = $"FAILED,{strError}";
+                    dealResult.ErrorMessage = $"FAILED,{strError}";
+                    dealResult.AckTime = DateTime.Now;
+                    Logger.Error("DoClickAtAbsPos", strError, Environment.StackTrace);
+                    return false;
+                }
+
+                string clickAction = "LEFT_CLICK";
+                string[] tokens = (strParaMeter ?? "").Split(new char[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string raw in tokens)
+                {
+                    string tok = (raw ?? "").Trim();
+                    if (string.Equals(tok, "RIGHT_CLICK", StringComparison.OrdinalIgnoreCase))
+                        clickAction = "RIGHT_CLICK";
+                    else if (string.Equals(tok, "LEFT_DBL_CLICK", StringComparison.OrdinalIgnoreCase))
+                        clickAction = "LEFT_DBL_CLICK";
+                    else if (string.Equals(tok, "LEFT_CLICK", StringComparison.OrdinalIgnoreCase))
+                        clickAction = "LEFT_CLICK";
+                }
+
+                Logger.Info("DoClickAtAbsPos",
+                    $"absolute screen XY: x={x}, y={y}, action={clickAction}, para=[{strParaMeter}]");
+                System.Threading.Thread.Sleep(100);
+                if (string.Equals(clickAction, "RIGHT_CLICK", StringComparison.OrdinalIgnoreCase))
+                {
+                    MarsWindowsAPIsExtend.RightMouseClick(x, y);
+                }
+                else if (string.Equals(clickAction, "LEFT_DBL_CLICK", StringComparison.OrdinalIgnoreCase))
+                {
+                    MarsWindowsAPIsExtend.LeftMouseClick(x, y);
+                    System.Threading.Thread.Sleep(50);
+                    MarsWindowsAPIsExtend.LeftMouseClick(x, y);
+                }
+                else
+                {
+                    MarsWindowsAPIsExtend.LeftMouseClick(x, y);
+                }
+
+                Logger.Info("DoClickAtAbsPos", "Clicked");
+                dealResult.ResultMessage = MARSDealResult.CNST_SUCCESS;
+                dealResult.AckTime = DateTime.Now;
+                dealResult.ReturnedData = MARSDealResult.CNST_SUCCESS;
+                dealResult.ActualInputData = $"{strParaMeter}:{strData}";
+                return true;
+            }
+            finally
+            {
+                Logger.logEnd("DoClickAtAbsPos");
+            }
+        }
+
         /// <summary>
         /// 算法：从当前位置偏移点击
         /// 

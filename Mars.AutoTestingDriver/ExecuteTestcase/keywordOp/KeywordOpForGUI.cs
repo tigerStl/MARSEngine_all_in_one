@@ -2645,6 +2645,16 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase.keywordOp
                     ref dealResult);
             }
 
+            /// absPos: Data x,y are absolute screen coordinates (Driver-side, no inject)
+            if (InputHelper.IsClickAtAbsPosParameter(strParaMeter))
+            {
+                return InputHelper.DoClickAtAbsPos("ClickAt", runOrdId, strParaMeter, strData,
+                    stepObject.PEG_NAME ?? "",
+                    stepObject.OBJECT_HAPPY_NAME ?? "",
+                    ref strError,
+                    ref dealResult);
+            }
+
             bool isOk = ObjectInfoAnlyst.AlystObjectQuickAccessToPegAndObj(stepObject.PEG_QUICK_ACCESS, stepObject.QUICK_ACCESS, ref dictPegProperties, ref dictObjProperties, ref strError);
             if (!isOk) {
                 strError = strError ?? "Object Indentifiers settings are wrong";
@@ -3221,7 +3231,36 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase.keywordOp
                 }
             }
 
-            if (stepObject == null || string.IsNullOrEmpty(stepObject.QUICK_ACCESS))
+            // defaultSummitException: no object required — Summit DesktopMessageBox + OK/Yes button
+            bool useDefaultSummitException = IsDismissDefaultSummitExceptionParameter(strParaMeter);
+            if (useDefaultSummitException)
+            {
+                if (stepObject == null)
+                    stepObject = new B_V_OBJECT_SNAPSHOT();
+                dictPegProperties.Clear();
+                dictPegProperties.Add("swfname", "DesktopMessageBox");
+                //dictPegProperties.Add("title", "$Summit$");
+                string QUICK_ACCESS = "swfName:=_okButton\r\nindex:=0";
+                if (!string.IsNullOrEmpty(strData))
+                {
+                    if (!strData.Contains(":="))
+                    {
+                        QUICK_ACCESS = string.Format("text:={0}", strData);
+                    }
+                    else
+                    {
+                        QUICK_ACCESS = strData;
+                    }
+                }
+
+                dictObjProperties = ObjectInfoAnlyst.AlystObjectPropertiesFromQtp(QUICK_ACCESS, ref isOk);
+                if (!isOk)
+                    strError = "Format for object is wrong";
+                stepObject.TYPE_NAME = "SWFBUTTON";
+                Logger.Info("MARSKEYWORD_Dismiss",
+                    string.Format("defaultSummitException peg swfname=DesktopMessageBox objQuickAccess=[{0}]", QUICK_ACCESS));
+            }
+            else if (stepObject == null || string.IsNullOrEmpty(stepObject.QUICK_ACCESS))
             {
                 if (stepObject == null)
                     stepObject = new B_V_OBJECT_SNAPSHOT();
@@ -3260,6 +3299,22 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase.keywordOp
                 ref dealResult);
 
             return isOk;
+        }
+
+        /// <summary>
+        /// DISMISS Parameter contains defaultSummitException (tokenized by ';' or ',').
+        /// </summary>
+        private static bool IsDismissDefaultSummitExceptionParameter(string strParaMeter)
+        {
+            if (string.IsNullOrWhiteSpace(strParaMeter)) return false;
+            string[] tokens = strParaMeter.Split(new char[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in tokens)
+            {
+                string tok = (raw ?? "").Trim();
+                if (string.Equals(tok, "defaultSummitException", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         private static bool MARSKEYWORD_LaunchApplication(long runOrdId, string strParaMeter, string strData, string strApiRunTimeConfig,

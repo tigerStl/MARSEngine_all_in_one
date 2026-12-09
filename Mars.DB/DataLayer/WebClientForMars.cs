@@ -106,6 +106,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = string.Format("Can't get data from [{0}]", strURLWithPara);
+                    Logger.Error("GetDataFromURL", strError);
                     return null;
                 }
                 if ((RESTfulObjectType)rslt.objectType == RESTfulObjectType.error_obj)
@@ -114,6 +115,7 @@ namespace Mars.message.DataLayer
                     strError = string.Format("[{0}] return Error, with Error message:[{1}]",
                         strURLWithPara,
                         rslt.ReturnedMessage);
+                    Logger.Error("GetDataFromURL", strError);
                     return rslt;
                 }
                 isOk = true;
@@ -177,6 +179,8 @@ namespace Mars.message.DataLayer
                     if ((!isOk) || (rslt.Equals(default(T))))
                     {
                         isOk = false;
+                        strError = string.IsNullOrEmpty(strError) ? "No object is returned" : strError;
+                        Logger.Error("doPut", $"isOk:{isOk}, {strError}");
                         return default(T);
                     }
                     return rslt;
@@ -277,6 +281,7 @@ namespace Mars.message.DataLayer
                 {
                     if (string.IsNullOrEmpty(strError))
                         strError = "Can't create test report Log but no error returns";
+                    Logger.Error("testReport_CreateTestReportLog", strError);
                     return -1;
                 }
 
@@ -285,6 +290,7 @@ namespace Mars.message.DataLayer
                 {
                     strError = "No test reported Id is returned from server";
                     strAdv = "Please contact Marquis";
+                    Logger.Error("testReport_CreateTestReportLog", strError);
                     return -1;
                 }
 
@@ -316,6 +322,7 @@ namespace Mars.message.DataLayer
                 {
                     if (string.IsNullOrEmpty(strError))
                         strError = "Can't update test report status but no error returns";
+                    Logger.Error("testReport_updateById", strError);
                     return -1;
                 }
                 var oFromSvc = rslt.TestReports == null ? null : rslt.TestReports.FirstOrDefault();
@@ -323,6 +330,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = "No updated data is returned from sever";
+                    Logger.Error("testReport_updateById", strError);
                     return -1;
                 }
                 tstRpt.CloneFrom(oFromSvc);
@@ -361,6 +369,7 @@ namespace Mars.message.DataLayer
                     isOk = false;
                     if (string.IsNullOrEmpty(strError))
                         strError = "can't update steps report information";
+                    Logger.Error("TestReportStps_UpdateAndInsertList", strError);
                     return -1;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.report_step_record_update)
@@ -370,6 +379,10 @@ namespace Mars.message.DataLayer
                     {
                         strError = string.Format("returned object type should be report_step_record_update, but it is [{0}]", rslt.objectType);
                     }
+                    Logger.Error("TestReportStps_UpdateAndInsertList",
+                        string.IsNullOrEmpty(strError)
+                            ? string.Format("returned object type should be report_step_record_update, but it is [{0}]", rslt.objectType)
+                            : strError);
                     return -1;
                 }
                 int iCnt = -1;
@@ -377,6 +390,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = string.Format("Svc should return a number for Method updateRecordTestReportStepsRecord, but it returns:[{0}]", rslt.Ext);
+                    Logger.Error("TestReportStps_UpdateAndInsertList", strError);
                     return -1;
                 }
 
@@ -418,6 +432,7 @@ namespace Mars.message.DataLayer
                     isOk = false;
                     if (string.IsNullOrEmpty(strError))
                         strError = "can't update steps report information";
+                    Logger.Error("updateRecordTestReportStepsRecord", strError);
                     return -1;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.report_step_record_update)
@@ -427,6 +442,10 @@ namespace Mars.message.DataLayer
                     {
                         strError = string.Format("returned object type should be report_step_record_update, but it is [{0}]", rslt.objectType);
                     }
+                    Logger.Error("updateRecordTestReportStepsRecord",
+                        string.IsNullOrEmpty(strError)
+                            ? string.Format("returned object type should be report_step_record_update, but it is [{0}]", rslt.objectType)
+                            : strError);
                     return -1;
                 }
                 int iCnt = -1;
@@ -434,6 +453,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = string.Format("Svc should return a number for Method updateRecordTestReportStepsRecord, but it returns:[{0}]", rslt.Ext);
+                    Logger.Error("updateRecordTestReportStepsRecord", strError);
                     return -1;
                 }
 
@@ -471,6 +491,7 @@ namespace Mars.message.DataLayer
                     isOk = false;
                     if (string.IsNullOrEmpty(strError))
                         strError = "can't update steps report information";
+                    Logger.Error("SaveTEST_REPORT_STEPS", strError);
                     return -1;
                 }
                 var stpsFromSvr = rslt.TestReportSteps == null ? null : rslt.TestReportSteps.FirstOrDefault();
@@ -479,6 +500,7 @@ namespace Mars.message.DataLayer
                     isOk = false;
                     strError = "No object is returned from server.";
                     strAdv = "Please contact Marquis";
+                    Logger.Error("SaveTEST_REPORT_STEPS", strError);
                     return -1;
                 }
                 rptStps.cloneFrom(stpsFromSvr);
@@ -503,6 +525,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = string.Format("Svc should return a number for Method SaveTEST_REPORT_STEPS, but it returns:[{0}]", rslt.Ext);
+                    Logger.Error("SaveTEST_REPORT_STEPS", strError);
                     return -1;
                 }
 
@@ -656,6 +679,9 @@ namespace Mars.message.DataLayer
                 if (!isOk)
                 {
                     strStack = Environment.StackTrace;
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "can't get DB links from [MarsEngine/DBLinks]";
+                    Logger.Error("navigateDBLinks", strError);
                 }
                 return dbLinks;
             }catch(Exception e)
@@ -701,6 +727,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = "No application data returns from DB";
+                    Logger.Error("navigateApplications", strError);
                     return null;
                 }
                                 
@@ -779,6 +806,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = "No application data returns from DB";
+                    Logger.Error("navigateApplications", strError);
                     return null;
                 }
                 /// ?¨¨??¡Á?????js????
@@ -815,12 +843,16 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strStack = Environment.StackTrace;
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "No peg window data returns";
+                    Logger.Error("getPegWindowByAppShortName", strError);
                     return null;
                 }
                 if ((pegs.Objects == null) || (pegs.Objects.ToList().Count <= 0))
                 {
                     isOk = false;
                     strError = $"No Parent windows object exists from [{strShortName}] db:[{strDBIdx}]";
+                    Logger.Error("getPegWindowByAppShortName", strError);
                     return null;
                 }
                 /// ¡Á?????python????
@@ -871,6 +903,7 @@ namespace Mars.message.DataLayer
                         strError = "can't Insert captured data and no error returns from [MarsEngine/insert/CaputredData]";
 
                     }
+                    Logger.Error("InsertTestStepResultForKeyCompare", strError);
                     return false;
                 }
                 return true;
@@ -911,20 +944,75 @@ namespace Mars.message.DataLayer
                         strError = "can't update Depends data and no error returns from [MarsEngine/update/StoryboardFullVision]";
 
                     }
+                    Logger.Error("StoryboarTestFullVision_UpdateDepends", strError);
                     return false;
                 }
                 if (storyboardDataoToSever.convertExtToInt(-1) > 0)
                     return true;
                 else
                 {
-                    if (string.IsNullOrEmpty(storyboardDataoToSever.ReturnedMessage))
-                        strError = "can't update Depends and no error returns";
+                    if (string.IsNullOrEmpty(strError))
+                    {
+                        strError = string.IsNullOrEmpty(storyboardDataoToSever.ReturnedMessage)
+                            ? "can't update Depends and no error returns"
+                            : storyboardDataoToSever.ReturnedMessage;
+                    }
+                    Logger.Error("StoryboarTestFullVision_UpdateDepends", strError);
                     return false;
                 }
             }
             catch (Exception e)
             {
                 Logger.Error("StoryboarTestFullVision_UpdateDepends", e.Message, e.StackTrace);
+                strError = string.Format("Exception:[{0}]\r\n[{1}]", e.Message, e.StackTrace);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Folder Batch 更新测试场景依赖。服务端不修改 run type。
+        /// </summary>
+        internal bool StoryboarTestFullVision_UpdateDependsForFolderBatch(IEnumerable<V_STORYBOARD_TEST_FULLVISIONDTO> lstStoryBoardToChange, string strAction, string strDefaultAction2, ref string strError)
+        {
+            try
+            {
+                bool isOk = false;
+                RESTfulStoryboardTestFullVison storyboardDataoToSever = DoPut<RESTfulStoryboardTestFullVison>("MarsEngine/update/StoryboardFullVisionForFolderBatch",
+                    new RESTfulStoryboardTestFullVison()
+                    {
+                        objectType = (int)RESTfulObjectType.storyboard_testFullVision,
+                        currentDBIdx = this.currentDBIdx,
+                        actionInfo = strAction,
+                        action2Info = strDefaultAction2,
+                        storyboardTestFullVisions = lstStoryBoardToChange
+                    }, ref isOk, ref strError);
+                if ((!isOk) || (storyboardDataoToSever == null))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                    {
+                        strError = "can't update Depends data and no error returns from [MarsEngine/update/StoryboardFullVisionForFolderBatch]";
+
+                    }
+                    Logger.Error("StoryboarTestFullVision_UpdateDependsForFolderBatch", strError);
+                    return false;
+                }
+                if (storyboardDataoToSever.convertExtToInt(-1) > 0)
+                    return true;
+                else
+                {
+                    if (string.IsNullOrEmpty(strError))
+                    {
+                        strError = string.IsNullOrEmpty(storyboardDataoToSever.ReturnedMessage)
+                            ? "can't update Depends and no error returns"
+                            : storyboardDataoToSever.ReturnedMessage;
+                    }
+                    Logger.Error("StoryboarTestFullVision_UpdateDependsForFolderBatch", strError);
+                    return false;
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error("StoryboarTestFullVision_UpdateDependsForFolderBatch", e.Message, e.StackTrace);
                 strError = string.Format("Exception:[{0}]\r\n[{1}]", e.Message, e.StackTrace);
                 return false;
             }
@@ -945,6 +1033,7 @@ namespace Mars.message.DataLayer
                     strError = OpRslt.ReturnedMessage;
                     strAdv = "Contact Marquis";
                     strStack = Environment.StackTrace;
+                    Logger.Error("deleteTestStepRecordsForReRun", strError);
                     return -1;
                 }
                 return OpRslt.ResultNumber;
@@ -988,21 +1077,44 @@ namespace Mars.message.DataLayer
         public long GetLastestTestMarkID(long? lStoryboardId, ref bool isOk, ref string strError)
         {
             Logger.logBegin("GetLastestTestMarkID", $"storyboardId:{lStoryboardId}");
-            string strURL = "";
-            strURL = string.Format("MarsEngine/TestMarkIdByStoryboardId?storyboardId={0}&currentDBIdx={1}", lStoryboardId,currentDBIdx);
-            strURL = BuildURL(strURL, ref isOk, ref strError);
-            if (!isOk) return -1;
-            RESTfulReturnLastMarkIdObjects webApiReturnedLastId = GetDataFromURL<RESTfulReturnLastMarkIdObjects>(strURL, ref isOk, ref strError);
-            if (!isOk)
+            try
             {
+                string strURL = "";
+                strURL = string.Format("MarsEngine/TestMarkIdByStoryboardId?storyboardId={0}&currentDBIdx={1}", lStoryboardId,currentDBIdx);
+                strURL = BuildURL(strURL, ref isOk, ref strError);
+                if (!isOk)
+                {
+                    Logger.Error("GetLastestTestMarkID", strError);
+                    return -1;
+                }
+                RESTfulReturnLastMarkIdObjects webApiReturnedLastId = GetDataFromURL<RESTfulReturnLastMarkIdObjects>(strURL, ref isOk, ref strError);
+                if ((!isOk) || (webApiReturnedLastId == null))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "returned object is null";
+                    Logger.Error("GetLastestTestMarkID", strError);
+                    return -1;
+                }
+                if (webApiReturnedLastId.objectType != (int)RESTfulObjectType.storyboard_lastMarkId)
+                {
+                    isOk = false;
+                    strError = "returned object type is not for LastMarkId";
+                    Logger.Error("GetLastestTestMarkID", strError);
+                    return -1;
+                }
+                return webApiReturnedLastId.LastMarkId;
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = string.Format("Exception:[{0}]", e.Message);
+                Logger.Error("GetLastestTestMarkID", e.Message, e);
                 return -1;
             }
-            if (webApiReturnedLastId.objectType != (int)RESTfulObjectType.storyboard_lastMarkId)
+            finally
             {
-                strError = "returned object type is not for LastMarkId";
-                return -1;
+                Logger.logEnd("GetLastestTestMarkID");
             }
-            return webApiReturnedLastId.LastMarkId;
         }
 
         /// <summary>
@@ -1109,6 +1221,109 @@ namespace Mars.message.DataLayer
             }
         }
 
+        /// <summary>
+        /// Folder Batch 执行状态回写。对齐 MARS_WebCore <c>POST /MarsEngine/batchFolderStatusUpdate</c>。
+        /// <para>
+        /// <c>status=start</c>：将 Web 已创建的 <c>T_FOLDER_BATCH_EXECUTION</c> 最新行置为 Running；
+        /// <c>status=end</c>：写入 Result（Passed/Failed/PrepareFailed/...）并结束该 Folder 执行。
+        /// </para>
+        /// </summary>
+        public bool BatchFolderStatusUpdate(BatchFolderStatusUpdateBody body, ref bool isOk, ref string strError)
+        {
+            isOk = false;
+            strError = null;
+            Logger.logBegin(nameof(BatchFolderStatusUpdate),
+                $"batchId:[{body?.BatchId}] folderId:[{body?.FolderId}] status:[{body?.Status}] result:[{body?.Result}] db:[{body?.CurrentDBIdx}]");
+            try
+            {
+                if (body == null)
+                {
+                    strError = "BatchFolderStatusUpdate body is null";
+                    Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(body.CurrentDBIdx))
+                    body.CurrentDBIdx = currentDBIdx;
+                if (string.IsNullOrWhiteSpace(body.CurrentDBIdx) || body.BatchId <= 0 || body.FolderId <= 0)
+                {
+                    strError = "currentDBIdx, batchId and folderId are required for batchFolderStatusUpdate";
+                    Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(body.Status))
+                {
+                    strError = "status must be start or end";
+                    Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(WebURLPrefix))
+                {
+                    strError = "API base url is empty. Provide callBackServer or configure MarsEngineSvc_url.";
+                    Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                    return false;
+                }
+
+                string strURL = BuildURL("MarsEngine/batchFolderStatusUpdate", ref isOk, ref strError);
+                if (!isOk || string.IsNullOrWhiteSpace(strURL))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "BuildURL failed for batchFolderStatusUpdate";
+                    Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                    return false;
+                }
+
+                string strJson = JsonConvert.SerializeObject(body);
+                string beforeMsg =
+                    $"BEFORE_HTTP_POST method=POST url=[{strURL}] batchId={body.BatchId} folderId={body.FolderId} status=[{body.Status}] result=[{body.Result}] body={strJson}";
+                Logger.Info(nameof(BatchFolderStatusUpdate), beforeMsg);
+                Console.WriteLine($"[{nameof(BatchFolderStatusUpdate)}] {beforeMsg}");
+
+                using (var httpClient = new System.Net.Http.HttpClient())
+                {
+                    var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
+                    HttpResponseMessage rsp = httpClient.PostAsync(strURL, httpContent).GetAwaiter().GetResult();
+                    string strData = rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    Logger.Info(nameof(BatchFolderStatusUpdate),
+                        $"AFTER_HTTP_POST http={(int)rsp.StatusCode} {rsp.StatusCode} body=[{strData}]");
+
+                    if (!rsp.IsSuccessStatusCode)
+                    {
+                        string apiMsg = null;
+                        try
+                        {
+                            var errObj = JsonConvert.DeserializeObject<BatchFolderStatusUpdateResponse>(strData ?? "");
+                            if (errObj != null && !string.IsNullOrWhiteSpace(errObj.message))
+                                apiMsg = $"[{errObj.code}] {errObj.message}";
+                        }
+                        catch
+                        {
+                            // keep raw body
+                        }
+                        strError = string.IsNullOrWhiteSpace(apiMsg)
+                            ? $"batchFolderStatusUpdate failed HTTP {(int)rsp.StatusCode}: {strData}"
+                            : $"batchFolderStatusUpdate failed: {apiMsg}";
+                        Logger.Error(nameof(BatchFolderStatusUpdate), strError);
+                        isOk = false;
+                        return false;
+                    }
+
+                    isOk = true;
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = $"Exception in BatchFolderStatusUpdate: {e.Message}";
+                Logger.Error(nameof(BatchFolderStatusUpdate), strError, e);
+                return false;
+            }
+            finally
+            {
+                Logger.logEnd(nameof(BatchFolderStatusUpdate), $"isOk={isOk}");
+            }
+        }
+
         public B_QUERY GetQueryByQueryName(string queryName, ref bool isOk, ref string strError, 
             ref string strStack, ref string strAdv, 
             string strDBIdx = null)
@@ -1163,10 +1378,19 @@ namespace Mars.message.DataLayer
                     ref isOk, ref strError);
                 RESTfulReturnedObjects rslt = GetDataFromURL<RESTfulReturnedObjects>(strURL, ref isOk, ref strError);
                 Logger.Info("GetApplicationByAppId", $"{strURL} returns {isOk}, Error-[{strError}]");
-                if (!isOk) return null;
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't get application from [{0}]", strURL);
+                    Logger.Error("GetApplicationByAppShortName", strError);
+                    return null;
+                }
                 RESTfullReturnApplicationObjects webApiReturnedData = GetDataFromURL<RESTfullReturnApplicationObjects>(strURL, ref isOk, ref strError);
                 if (!isOk)
                 {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't get application from [{0}]", strURL);
+                    Logger.Error("GetApplicationByAppShortName", strError);
                     return null;
                 }
                 if ((webApiReturnedData.AssignedObjects == null)
@@ -1175,6 +1399,7 @@ namespace Mars.message.DataLayer
                 {
                     strError = string.Format("can't get application from [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("GetApplicationByAppShortName", strError);
                     return null;
                 }
 
@@ -1205,15 +1430,25 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = "no 'MarsEngineSvc_url' find in Configuration.";
+                    Logger.Error("GetApplicationByAppId", strError);
                     return null;
                 }
                 //WebClientForMars client = new WebClientForMars();
                 string strURL = BuildURL(string.Format("MarsEngine/Application?id={0}&currentDBIdx={1}", lAppId, strDBIdx), ref isOk, ref strError);
                 Logger.Info("GetApplicationByAppId", $"{strURL} returns {isOk}, Error-[{strError}]");
-                if (!isOk) return null;
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't build URL for application [{0}]", lAppId);
+                    Logger.Error("GetApplicationByAppId", strError);
+                    return null;
+                }
                 RESTfullReturnApplicationObjects webApiReturnedData = GetDataFromURL<RESTfullReturnApplicationObjects>(strURL, ref isOk, ref strError);
                 if (!isOk)
                 {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't get application from [{0}]", strURL);
+                    Logger.Error("GetApplicationByAppId", strError);
                     return null;
                 }
                 if ((webApiReturnedData.AssignedObjects == null)
@@ -1222,11 +1457,19 @@ namespace Mars.message.DataLayer
                 {
                     strError = string.Format("can't get application from [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("GetApplicationByAppId", strError);
                     return null;
                 }
 
                 isOk = true;
                 return webApiReturnedData.AssignedObjects.FirstOrDefault(); ;
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = string.Format("Exception:{0}", e.Message);
+                Logger.Error("GetApplicationByAppId", e.Message, e);
+                return null;
             }
             finally
             {
@@ -1242,10 +1485,19 @@ namespace Mars.message.DataLayer
                 string strURL = BuildURL(string.Format("MarsEngine/Application?applicationShortName={0}&currentDBIdx={1}", 
                     applicationName, currentDBIdx), 
                     ref isOk, ref strError);
-                if (!isOk) return -1;
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't build URL for application [{0}]", applicationName);
+                    Logger.Error("GetApplicationByAppShortName", strError);
+                    return -1;
+                }
                 RESTfullReturnApplicationObjects webApiReturnedData = GetDataFromURL<RESTfullReturnApplicationObjects>(strURL, ref isOk, ref strError);
                 if (!isOk)
                 {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = string.Format("can't get application from [{0}]", strURL);
+                    Logger.Error("GetApplicationByAppShortName", strError);
                     return -1;
                 }
                 if ((webApiReturnedData.AssignedObjects == null)
@@ -1254,6 +1506,7 @@ namespace Mars.message.DataLayer
                 {
                     strError = string.Format("can't get application from [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("GetApplicationByAppShortName", strError);
                     return -1;
                 }
 
@@ -1263,6 +1516,7 @@ namespace Mars.message.DataLayer
                 {
                     strError = string.Format("no such [{0}] is registered", applicationName);
                     isOk = false;
+                    Logger.Error("GetApplicationByAppShortName", strError);
                     return -1;
                 }
                 return targetAppObj.APPLICATION_ID;
@@ -1298,12 +1552,19 @@ namespace Mars.message.DataLayer
                 strError = "";
                 string strURL = BuildURL(string.Format("MarsEngine/TestcaseSteps?testCaseId={0}&strAppId={1}&currentDBIdx={2}", iTestCaseId, lAppId,strDBIdx), 
                     ref isOk, ref strError);
-                if (!isOk) return null;
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "can't build URL for TestcaseSteps";
+                    Logger.Error("GetTestStepsByTestCaseID", strError);
+                    return null;
+                }
                 RESTfulReturnedVTestCaseSteps returnedSteps = GetDataFromURL<RESTfulReturnedVTestCaseSteps>(strURL, ref isOk, ref strError);
                 if ((!isOk) || (returnedSteps == null))
                 {
                     isOk = false;
                     if (string.IsNullOrEmpty(strError)) strError = "returned object is null";
+                    Logger.Error("GetTestStepsByTestCaseID", strError);
                     return null;
                 }
                 if (returnedSteps.objectType == (int)RESTfulObjectType.error_obj)
@@ -1316,6 +1577,7 @@ namespace Mars.message.DataLayer
                         strAdv = "Contact Marquis";
                     }
                     isOk = false;
+                    Logger.Error("GetTestStepsByTestCaseID", strError);
                     return null;
                 }
                 return returnedSteps.TestStepsForTestcase == null ? null : returnedSteps.TestStepsForTestcase.ToList();
@@ -1355,7 +1617,7 @@ namespace Mars.message.DataLayer
                         strError = "can't update Depends data and no error returns from [MarsEngine/update/Storybard]";
 
                     }
-
+                    Logger.Error("SaveStoryBoardTestResult", strError);
                     return -1;
                 }
 
@@ -1375,8 +1637,13 @@ namespace Mars.message.DataLayer
                     return (int)projTestRslt.convertExtToInt(-1);
                 else
                 {
-                    if (string.IsNullOrEmpty(projTestRslt.ReturnedMessage))
-                        strError = "can't update Depends and no error returns";
+                    if (string.IsNullOrEmpty(strError))
+                    {
+                        strError = string.IsNullOrEmpty(projTestRslt.ReturnedMessage)
+                            ? "can't update Depends and no error returns"
+                            : projTestRslt.ReturnedMessage;
+                    }
+                    Logger.Error("SaveStoryBoardTestResult", strError);
                     return -1;
                 }
             }
@@ -1401,13 +1668,20 @@ namespace Mars.message.DataLayer
                 string strURL = BuildURL(string.Format("MarsEngine/TestData?testCaseId={0}&datasetId={1}&currentDBIdx={2}", 
                     lTestCase, lDBSetId, currentDBIdx), 
                     ref isOk, ref strError);
-                if (!isOk) return null;
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "can't build URL for TestData";
+                    Logger.Error("GetTestDataByTestCaseIDAndDataSetId", strError);
+                    return null;
+                }
 
                 RESTfulReturnedTestData rsltFromAPI = GetDataFromURL<RESTfulReturnedTestData>(strURL, ref isOk, ref strError);
                 if ((!isOk) || (rsltFromAPI == null))
                 {
                     isOk = false;
                     if (string.IsNullOrEmpty(strError)) strError = "returned object is null";
+                    Logger.Error("GetTestDataByTestCaseIDAndDataSetId", strError);
                     return null;
                 }
                 if (rsltFromAPI.objectType == (int)RESTfulObjectType.error_obj)
@@ -1417,6 +1691,7 @@ namespace Mars.message.DataLayer
                         strError = "returned object type is Error";
                     }
                     isOk = false;
+                    Logger.Error("GetTestDataByTestCaseIDAndDataSetId", strError);
                     return null;
                 }
                 isOk = true;
@@ -1438,11 +1713,11 @@ namespace Mars.message.DataLayer
                 if (systemLookUp == null)
                 {
                     strError = "parameter is null";
+                    Logger.Error("UpdateSystemLookup", strError);
                     return false;
                 }
                 strError = "";
                 bool isOk = false;
-                //string strURL = BuildURL("MarsEngine/updateSelf/SystemLookup", ref isOk, ref strError);
                 //if (!isOk)
                 //{
                 //    if (string.IsNullOrEmpty(strError))
@@ -1464,10 +1739,17 @@ namespace Mars.message.DataLayer
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("can't update data from URL [{0}]", "MarsEngine/updateSelf/SystemLookup");
                     isOk = false;
+                    Logger.Error("UpdateSystemLookup", strError);
                     return false;
                 }
 
-                return rslt.objectType == (int)RESTfulObjectType.systemLookup;
+                if (rslt.objectType != (int)RESTfulObjectType.systemLookup)
+                {
+                    strError = string.Format("returned package type is not SystemLookup, its id is {0}", rslt.objectType);
+                    Logger.Error("UpdateSystemLookup", strError);
+                    return false;
+                }
+                return true;
             }
             catch (Exception e)
             {
@@ -1492,6 +1774,7 @@ namespace Mars.message.DataLayer
                     {
                         strError = "can't build URL for update/SystemLookupStatusVar";
                     }
+                    Logger.Error("UpdateStatusVar", strError);
                     return false;
                 }
                 B_SYSTEM_LOOKUP systemLookUp = new B_SYSTEM_LOOKUP();
@@ -1514,9 +1797,16 @@ namespace Mars.message.DataLayer
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("can't update data from URL [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("UpdateStatusVar", strError);
                     return false;
                 }
-                return rslt.objectType == (int)RESTfulObjectType.update_status_var;
+                if (rslt.objectType != (int)RESTfulObjectType.update_status_var)
+                {
+                    strError = string.Format("returned package type is not update_status_var, its id is {0}", rslt.objectType);
+                    Logger.Error("UpdateStatusVar", strError);
+                    return false;
+                }
+                return true;
             }
             catch (Exception e)
             {
@@ -1538,11 +1828,11 @@ namespace Mars.message.DataLayer
                 if (systemLookUp == null)
                 {
                     strError = "parameter is null";
+                    Logger.Error("InsertSystemLookupWithStatus", strError);
                     return false;
                 }
                 strError = "";
                 bool isOk = true;
-                //string strURL = BuildURL("MarsEngine/insert/SystemLookupWithStatus", ref isOk, ref strError);
                 string strURL = "MarsEngine/insert/SystemLookupWithStatus";
                 if (!isOk)
                 {
@@ -1550,6 +1840,7 @@ namespace Mars.message.DataLayer
                     {
                         strError = "can't build URL for insert/SystemLookup";
                     }
+                    Logger.Error("InsertSystemLookupWithStatus", strError);
                     return false;
                 }
                 RESTfulReturnedSystemLookup rslt = DoPut<RESTfulReturnedSystemLookup>(strURL, new RESTfulReturnedSystemLookup()
@@ -1565,10 +1856,17 @@ namespace Mars.message.DataLayer
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("can't update data from URL [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("InsertSystemLookupWithStatus", strError);
                     return false;
                 }
 
-                return rslt.objectType == (int)RESTfulObjectType.systemLookup;
+                if (rslt.objectType != (int)RESTfulObjectType.systemLookup)
+                {
+                    strError = string.Format("returned package type is not SystemLookup, its id is {0}", rslt.objectType);
+                    Logger.Error("InsertSystemLookupWithStatus", strError);
+                    return false;
+                }
+                return true;
             }
             catch (Exception e)
             {
@@ -1586,11 +1884,11 @@ namespace Mars.message.DataLayer
                 if (systemLookUp == null)
                 {
                     strError = "parameter is null";
+                    Logger.Error("InsertSystemLookup", strError);
                     return false;
                 }
                 strError = "";
                 bool isOk = true;
-                //string strURL = BuildURL("MarsEngine/insert/SystemLookup", ref isOk, ref strError);
                 string strURL = "MarsEngine/insert/SystemLookup";
                 if (!isOk)
                 {
@@ -1598,6 +1896,7 @@ namespace Mars.message.DataLayer
                     {
                         strError = "can't build URL for insert/SystemLookup";
                     }
+                    Logger.Error("InsertSystemLookup", strError);
                     return false;
                 }
                 RESTfulReturnedSystemLookup rslt = DoPut<RESTfulReturnedSystemLookup>(strURL, new RESTfulReturnedSystemLookup()
@@ -1613,10 +1912,17 @@ namespace Mars.message.DataLayer
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("can't update data from URL [{0}]", strURL);
                     isOk = false;
+                    Logger.Error("InsertSystemLookup", strError);
                     return false;
                 }
 
-                return rslt.objectType == (int)RESTfulObjectType.systemLookup;
+                if (rslt.objectType != (int)RESTfulObjectType.systemLookup)
+                {
+                    strError = string.Format("returned package type is not SystemLookup, its id is {0}", rslt.objectType);
+                    Logger.Error("InsertSystemLookup", strError);
+                    return false;
+                }
+                return true;
             }
             catch (Exception e)
             {
@@ -1633,6 +1939,7 @@ namespace Mars.message.DataLayer
                 if (storyBoardTestResult == null)
                 {
                     strError = "parameter is null";
+                    Logger.Error("boHelper_UpdateStoryBoardTestResult", strError);
                     return -1;
                 }
                 strError = "";
@@ -1659,6 +1966,7 @@ namespace Mars.message.DataLayer
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("can't update data from URL [{0}]", "MarsEngine/update/TestResult");
                     isOk = false;
+                    Logger.Error("boHelper_UpdateStoryBoardTestResult", strError);
                     return -1;
                 }
 
@@ -1680,10 +1988,11 @@ namespace Mars.message.DataLayer
                 strError = "";
                 string strURL = BuildURL(string.Format("MarsEngine/MarsSequence?seqName={0}&currentDBIdx={1}", strSeqName, currentDBIdx), ref isOk, ref strError);
                 RESTfulReturnedSeqNumber rslt = GetDataFromURL<RESTfulReturnedSeqNumber>(strURL, ref isOk, ref strError);
-                if (rslt.objectType == (int)RESTfulObjectType.error_obj)
+                if ((!isOk) || (rslt == null) || (rslt.objectType == (int)RESTfulObjectType.error_obj))
                 {
                     isOk = false;
                     if (string.IsNullOrEmpty(strError)) strError = "returned object is null";
+                    Logger.Error("GetBussinessSeq", strError);
                     return false;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.seq_id)
@@ -1693,6 +2002,7 @@ namespace Mars.message.DataLayer
                         strError = "returned object type is Error";
                     }
                     isOk = false;
+                    Logger.Error("GetBussinessSeq", strError);
                     return false;
                 }
                 isOk = true;
@@ -1729,6 +2039,9 @@ namespace Mars.message.DataLayer
                     strStack = Environment.StackTrace;
                     isOk = false;
                     strAdv = "Contact Marquis";
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "Can't get object info from [MarsEngine/Objects/ObjectsByIdsAndAppId]";
+                    Logger.Error("GetObjectInfoByAppIdAndObjIds", strError);
                     return null;
                 }
                 return objsFromSvr.Objects.ToList();
@@ -1756,10 +2069,11 @@ namespace Mars.message.DataLayer
                     lAppId, currentDBIdx), 
                     ref isOk, ref strError);
                 RESTfulReturnedObjects rslt = GetDataFromURL<RESTfulReturnedObjects>(strURL, ref isOk, ref strError);
-                if (rslt.objectType == (int)RESTfulObjectType.error_obj)
+                if ((!isOk) || (rslt == null) || (rslt.objectType == (int)RESTfulObjectType.error_obj))
                 {
                     isOk = false;
                     if (string.IsNullOrEmpty(strError)) strError = "returned object is null";
+                    Logger.Error("GetObjectInfoByAppId", strError);
                     return null;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.marsObjects)
@@ -1769,6 +2083,7 @@ namespace Mars.message.DataLayer
                         strError = "returned object type is Error";
                     }
                     isOk = false;
+                    Logger.Error("GetObjectInfoByAppId", strError);
                     return null;
                 }
                 isOk = true;
@@ -1789,6 +2104,13 @@ namespace Mars.message.DataLayer
             try
             {
                 string strURL = BuildURL(string.Format("MarsEngine/get/Variables", strTableName), ref isOk, ref strError);
+                if (!isOk)
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "can't build URL for MarsEngine/get/Variables";
+                    Logger.Error("GetSystemLookups", strError);
+                    return null;
+                }
 
                 RESTfulReturnedSystemLookup requestVarInfo = new RESTfulReturnedSystemLookup();
                 requestVarInfo.objectType = (int)RESTfulObjectType.systemLookup;
@@ -1814,6 +2136,7 @@ namespace Mars.message.DataLayer
                 {
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("Can't create modal variables for [{0}]", string.Join(",", lstFieldName));
+                    Logger.Error("GetSystemLookups", strError);
                     return null;
                 }
                 isOk = true;
@@ -1841,12 +2164,14 @@ namespace Mars.message.DataLayer
                 if (!isOk)
                 {
                     if (string.IsNullOrEmpty(strError)) strError = string.Format("Error when get from {0}", strURL);
+                    Logger.Error("GetSystemLookup", strError);
                     return null;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.systemLookup)
                 {
                     isOk = false;
                     strError = string.Format("returned package type is not SystemLookup, its id is {0}", rslt.objectType);
+                    Logger.Error("GetSystemLookup", strError);
                     return null;
                 }
                 //var lst = rslt.SystemLookups.ToList();
@@ -1882,10 +2207,11 @@ namespace Mars.message.DataLayer
                 string strURL = BuildURL(string.Format("MarsEngine/Keywords?keywordName={0}&currentDBIdx={1}", "",currentDBIdx), 
                     ref isOk, ref strError);
                 RESTfulReturnedKeywords rslt = GetDataFromURL<RESTfulReturnedKeywords>(strURL, ref isOk, ref strError);
-                if (rslt.objectType == (int)RESTfulObjectType.error_obj)
+                if ((!isOk) || (rslt == null) || (rslt.objectType == (int)RESTfulObjectType.error_obj))
                 {
                     isOk = false;
                     if (string.IsNullOrEmpty(strError)) strError = "returned object is null";
+                    Logger.Error("LoadAllKeywords", strError);
                     return null;
                 }
                 if (rslt.objectType != (int)RESTfulObjectType.keywords)
@@ -1895,6 +2221,7 @@ namespace Mars.message.DataLayer
                         strError = "returned object type is Error";
                     }
                     isOk = false;
+                    Logger.Error("LoadAllKeywords", strError);
                     return null;
                 }
                 isOk = true;
@@ -1915,6 +2242,7 @@ namespace Mars.message.DataLayer
             if (string.IsNullOrEmpty(strObjectIdx))
             {
                 strError = "no Loop variable information is passed";
+                Logger.Error("CreateOrUpdateLoopVar", strError);
                 return false;
             }
             try
@@ -1939,6 +2267,7 @@ namespace Mars.message.DataLayer
                 {
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("Can't create or update loop variables for [{0}]-[{1}]", strObjectIdx, strDataToStore);
+                    Logger.Error("CreateOrUpdateLoopVar", strError);
                     return false;
                 }
                 return true;
@@ -1985,6 +2314,7 @@ namespace Mars.message.DataLayer
                 {
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("Can't create modal variables for [{0}]", string.Join(",", lstName));
+                    Logger.Error("CreateModualVar", strError);
                     return -1;
                 }
                 long rslt = returnedModalVarInfo.convertExtToInt(-1);
@@ -2008,6 +2338,7 @@ namespace Mars.message.DataLayer
                 {
                     strError = "no global Variable information.";
                     isOk = false;
+                    Logger.Error("GetVariableInfo", strError);
                     return null;
                 }
                 int objTypeChck = -1;
@@ -2044,6 +2375,7 @@ namespace Mars.message.DataLayer
                 {
                     isOk = false;
                     strError = string.Format("unsupported var type:[{0}]", strVarType);
+                    Logger.Error("GetVariableInfo", strError);
                     return null;
                 };
                 RESTfulReturnedSystemLookup returnedVarInfo = DoPut<RESTfulReturnedSystemLookup>(strURIVar, requestVarInfo, ref isOk, ref strError);
@@ -2056,6 +2388,7 @@ namespace Mars.message.DataLayer
                     isOk = false;
                     if (string.IsNullOrEmpty(strError))
                         strError = string.Format("Can't get and create modal variables for [{0}]", strVarIndex);
+                    Logger.Error("GetVariableInfo", strError);
                     return null;
                 }
                 isOk = true;
@@ -2151,6 +2484,7 @@ namespace Mars.message.DataLayer
                 if (rspnsLst.objectType == (int)RESTfulObjectType._save_teststep_response_error)
                 {
                     strError = rspnsLst.ReturnedMessage;
+                    Logger.Error("SaveTestcaseStepsForEngine", strError);
                     return false;
                 }
                 isOk = true;

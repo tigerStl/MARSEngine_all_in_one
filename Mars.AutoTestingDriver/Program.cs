@@ -100,6 +100,18 @@ namespace Mars.AutoTestingDriver
         public static MarsFoldURLPara CurrentFoldInfo { get; private set; }
 
         /// <summary>
+        /// 当前是否为 Fold / BatchFold 模式（错误时不弹恢复对话框，直接跳过本 Folder）。
+        /// </summary>
+        public static bool IsFoldOrBatchFoldMode
+        {
+            get
+            {
+                return (CurrentBatchFoldInfo != null && CurrentBatchFoldInfo.isOk)
+                    || (CurrentFoldInfo != null && CurrentFoldInfo.isOk);
+            }
+        }
+
+        /// <summary>
         /// 统一记录 ClickOnce / Main 分流分支日志，便于对照当前进入了哪条处理路径。
         /// 仅写日志，不改变任何业务逻辑。
         /// </summary>
@@ -2017,6 +2029,16 @@ namespace Mars.AutoTestingDriver
             int iMark = new Random().Next();
             string strError = "", strAdv = "", strStack = "";
             string originTag = fromBatch ? "fromBatch" : "directFold";
+            int exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
+            MarsRESTfulApiClient restClient = null;
+            long reportBatchId = 0;
+            long reportFoldId = 0;
+            long? reportStoryboardId = null;
+            string batchEndResult = null;
+            string batchEndMessage = null;
+            string batchEndError = null;
+            bool reportBatchFolderStatus = false;
+
             LogDispatchBranch("RunFold", $"mark={iMark}|begin|origin={originTag}|{foldInfo}");
             Logger.logBegin($"{iMark}|RunFold|origin={originTag}");
             Console.WriteLine($"RunFold begin.... origin={originTag} {foldInfo}");
@@ -2035,7 +2057,8 @@ namespace Mars.AutoTestingDriver
                     strStack = Environment.StackTrace;
                     if (!fromBatch)
                         MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack, true);
-                    return MarsDriverConst.exit_code_error_paraFormat;
+                    exitCode = MarsDriverConst.exit_code_error_paraFormat;
+                    return exitCode;
                 }
 
                 // 与 -S / 单条 Fold 一致：尊重 URL/参数中的 Continue、IgnoreError
@@ -2056,7 +2079,7 @@ namespace Mars.AutoTestingDriver
                 }
 
                 // ---- 前置 2：API base / 回调（Fold URL 的 callBackServer 优先）----
-                MarsRESTfulApiClient restClient = new MarsRESTfulApiClient(foldInfo.currentDB);
+                restClient = new MarsRESTfulApiClient(foldInfo.currentDB);
                 string apiBaseUrl = null;
                 string fromCallBack = foldInfo.callBackServer?.Trim();
                 if (!string.IsNullOrWhiteSpace(fromCallBack))
@@ -2086,6 +2109,29 @@ namespace Mars.AutoTestingDriver
                 Logger.Info("RunFold",
                     $"origin={originTag}|apiBase|{apiBaseUrl}|uuid|{foldInfo.uuid}|sb|{foldInfo.storyBoardName}|id|{foldInfo.storyBoardId}|app|{foldInfo.appId}|mode|{foldInfo.mode}|Continue|{runContinue}|IgnoreError|{runIgnoreError}");
 
+                // BatchFold：RunFold 开始时回写 T_FOLDER_BATCH_EXECUTION（Pending -> Running）
+                reportBatchId = foldInfo.batchId > 0
+                    ? foldInfo.batchId
+                    : (CurrentBatchFoldInfo != null ? CurrentBatchFoldInfo.batchId : 0);
+                reportFoldId = foldInfo.foldId;
+                if (long.TryParse(foldInfo.storyBoardId, out long parsedSbId) && parsedSbId > 0)
+                    reportStoryboardId = parsedSbId;
+                reportBatchFolderStatus = fromBatch && reportBatchId > 0 && reportFoldId > 0;
+                if (reportBatchFolderStatus)
+                {
+                    NotifyBatchFolderStatus(restClient, reportBatchId, reportFoldId, foldInfo.currentDB,
+                        status: "start",
+                        result: null,
+                        message: "start",
+                        errorMessage: null,
+                        storyboardId: reportStoryboardId);
+                }
+                else if (fromBatch)
+                {
+                    Logger.Error("RunFold",
+                        $"origin=BatchFold|skip batchFolderStatusUpdate start|BatchId={reportBatchId}|foldId={reportFoldId}");
+                }
+
                 // ---- 前置 3：keyword mapping（与 RunTestCaseOrTestStoryBoard 一致，失败不阻断）----
                 LogDispatchBranch("RunFold.KeywordMapping", $"origin={originTag}|getKeywordMappingInfo from server");
                 bool mapOk = false;
@@ -2113,13 +2159,17 @@ namespace Mars.AutoTestingDriver
                     LogDispatchBranch("RunFold.ValidateFirstLogin.Failed", $"origin={originTag}|{strError}");
                     Logger.Error("RunFold", $"origin={originTag}|{strError}");
                     Console.WriteLine(strError);
+                    batchEndResult = "PrepareFailed";
+                    batchEndError = strError;
+                    batchEndMessage = strError;
                     if (!fromBatch)
                     {
                         MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A",
                             string.IsNullOrEmpty(strAdv) ? "Ensure the first test case of the Fold storyboard is Login" : strAdv,
                             "N/A", strStack ?? Environment.StackTrace, true);
                     }
-                    return MarsDriverConst.exit_code_ExeFold_Failed;
+                    exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
+                    return exitCode;
                 }
                 LogDispatchBranch("RunFold.ValidateFirstLogin.OK", $"origin={originTag}|first test case is Login");
 
@@ -2156,6 +2206,9 @@ namespace Mars.AutoTestingDriver
                     LogDispatchBranch("RunFold.ExecuteTest.Failed", $"origin={originTag}|{strError}");
                     Logger.Error("RunFold", $"origin={originTag}|[{strError}] adv:{strAdv} stack:{strStack}");
                     Console.WriteLine("Error when Execute Fold storyboard:[{0}], \r\n\t{1}", foldInfo.storyBoardName, strError);
+                    batchEndResult = "Failed";
+                    batchEndError = strError;
+                    batchEndMessage = strError;
                     if (fromBatch)
                     {
                         Logger.Info("RunFold",
@@ -2166,13 +2219,17 @@ namespace Mars.AutoTestingDriver
                         MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack,
                             StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
                     }
-                    return MarsDriverConst.exit_code_ExeFold_Failed;
+                    exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
+                    return exitCode;
                 }
 
                 LogDispatchBranch("RunFold.ExecuteTest.Success", $"origin={originTag}|sbId={foldInfo.storyBoardId}");
                 Console.WriteLine(string.IsNullOrEmpty(strError) ? "" : strError);
                 Console.WriteLine("Fold Storyboard [{0}] Executed successfully. origin={1}", foldInfo.storyBoardName, originTag);
-                return MarsDriverConst.exit_code_ExeFold_Ok;
+                batchEndResult = "Passed";
+                batchEndMessage = "OK";
+                exitCode = MarsDriverConst.exit_code_ExeFold_Ok;
+                return exitCode;
             }
             catch (Exception e)
             {
@@ -2181,13 +2238,87 @@ namespace Mars.AutoTestingDriver
                 strAdv = "Contact Marquis";
                 strStack = $"{e.Message}\r\n{e.StackTrace}";
                 Logger.Error("RunFold", $"origin={originTag}|{e.Message}", e);
+                batchEndResult = "Failed";
+                batchEndError = strError;
+                batchEndMessage = strError;
                 if (!fromBatch)
                     MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack, true);
-                return MarsDriverConst.exit_code_ExeFold_Failed;
+                exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
+                return exitCode;
             }
             finally
             {
-                Logger.logEnd($"{iMark}|RunFold|origin={originTag}");
+                // BatchFold：RunFold 结束时回写执行结果（Running -> Passed/Failed/PrepareFailed）
+                if (reportBatchFolderStatus && !string.IsNullOrWhiteSpace(batchEndResult))
+                {
+                    NotifyBatchFolderStatus(restClient, reportBatchId, reportFoldId,
+                        foldInfo != null ? foldInfo.currentDB : (CurrentBatchFoldInfo != null ? CurrentBatchFoldInfo.currentDB : null),
+                        status: "end",
+                        result: batchEndResult,
+                        message: batchEndMessage,
+                        errorMessage: batchEndError,
+                        storyboardId: reportStoryboardId);
+                }
+                Logger.logEnd($"{iMark}|RunFold|origin={originTag}|exit={exitCode}|batchResult={batchEndResult}");
+            }
+        }
+
+        /// <summary>
+        /// 调用 Web <c>POST /MarsEngine/batchFolderStatusUpdate</c>。失败只记日志，不中断 Folder 执行。
+        /// </summary>
+        private static void NotifyBatchFolderStatus(
+            MarsRESTfulApiClient restClient,
+            long batchId,
+            long folderId,
+            string currentDB,
+            string status,
+            string result,
+            string message,
+            string errorMessage,
+            long? storyboardId)
+        {
+            if (restClient == null || batchId <= 0 || folderId <= 0)
+            {
+                Logger.Error("NotifyBatchFolderStatus",
+                    $"skip|restClientNull={restClient == null}|batchId={batchId}|folderId={folderId}|status=[{status}]");
+                return;
+            }
+            try
+            {
+                var body = new BatchFolderStatusUpdateBody
+                {
+                    CurrentDBIdx = currentDB,
+                    BatchId = batchId,
+                    FolderId = folderId,
+                    Status = status,
+                    Result = result,
+                    Message = message,
+                    ErrorMessage = errorMessage,
+                    StoryboardId = storyboardId
+                };
+                bool apiOk = false;
+                string apiErr = null;
+                Logger.Info("NotifyBatchFolderStatus",
+                    $"BEFORE_CALL batchFolderStatusUpdate|batchId={batchId}|folderId={folderId}|status=[{status}]|result=[{result}]|sb={storyboardId}|db=[{currentDB}]");
+                Console.WriteLine(
+                    $"[NotifyBatchFolderStatus] BEFORE_CALL batchFolderStatusUpdate batchId={batchId} folderId={folderId} status={status} result={result}");
+                restClient.BatchFolderStatusUpdate(body, ref apiOk, ref apiErr);
+                if (!apiOk)
+                {
+                    Logger.Error("NotifyBatchFolderStatus",
+                        $"FAILED batchId={batchId}|folderId={folderId}|status=[{status}]|result=[{result}]|{apiErr}");
+                    Console.WriteLine($"[NotifyBatchFolderStatus] FAILED: {apiErr}");
+                }
+                else
+                {
+                    Logger.Info("NotifyBatchFolderStatus",
+                        $"OK batchId={batchId}|folderId={folderId}|status=[{status}]|result=[{result}]");
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error("NotifyBatchFolderStatus",
+                    $"Exception batchId={batchId}|folderId={folderId}|status=[{status}]|{e.Message}", e);
             }
         }
 
@@ -2292,6 +2423,13 @@ namespace Mars.AutoTestingDriver
                     callBackServer = GetParaValueByIdx(arrParameters, "-CallBackServer", null)
                         ?? GetParaValueByIdx(arrParameters, "-callBackServer", null)
                 };
+
+                string strBatchId = GetParaValueByIdx(arrParameters, "-BatchId", null)
+                    ?? GetParaValueByIdx(arrParameters, "-batchId", null);
+                if (!string.IsNullOrWhiteSpace(strBatchId) && long.TryParse(strBatchId.Trim(), out long parsedBatchId))
+                    info.batchId = parsedBatchId;
+                else
+                    info.batchId = 0;
 
                 string strContinue = GetParaValueByIdx(arrParameters, "-Continue", null);
                 if (string.IsNullOrWhiteSpace(strContinue) || !bool.TryParse(strContinue.Trim(), out bool cont))
@@ -2538,6 +2676,10 @@ namespace Mars.AutoTestingDriver
                             itemOk = false;
                             itemError = $"No storyboard linked to foldId={foldId} (FoldStoryboardId=0)";
                             LogDispatchBranch("RunBatchFold.Item.NoStoryboard", itemError);
+                            // 未进入 RunFold：仍回写执行行，避免停在 Pending
+                            NotifyBatchFolderStatusOutsideRunFold(
+                                restClient, batchFoldInfo, foldId, storyboardId: null,
+                                result: "PrepareFailed", message: itemError, errorMessage: itemError);
                         }
                         else
                         {
@@ -2552,6 +2694,10 @@ namespace Mars.AutoTestingDriver
                         itemError = itemEx.Message;
                         strStack = $"{itemEx.Message}\r\n{itemEx.StackTrace}";
                         Logger.Error("RunBatchFold", $"item exception|foldId|{foldId}|sb|{storyboardId}|{itemEx.Message}", itemEx);
+                        NotifyBatchFolderStatusOutsideRunFold(
+                            restClient, batchFoldInfo, foldId,
+                            storyboardId: storyboardId > 0 ? (long?)storyboardId : null,
+                            result: "Failed", message: itemError, errorMessage: itemError);
                     }
 
                     if (itemOk)
@@ -2653,6 +2799,30 @@ namespace Mars.AutoTestingDriver
         }
 
         /// <summary>
+        /// 未进入 <see cref="RunFold"/> 的准备失败/异常：直接对执行行做 start+end 回写，避免停在 Pending。
+        /// </summary>
+        private static void NotifyBatchFolderStatusOutsideRunFold(
+            MarsRESTfulApiClient restClient,
+            MarsBatchFoldURLPara batchFoldInfo,
+            long foldId,
+            long? storyboardId,
+            string result,
+            string message,
+            string errorMessage)
+        {
+            if (batchFoldInfo == null || batchFoldInfo.batchId <= 0 || foldId <= 0)
+            {
+                Logger.Error("NotifyBatchFolderStatusOutsideRunFold",
+                    $"skip|batchId={batchFoldInfo?.batchId}|foldId={foldId}|result=[{result}]");
+                return;
+            }
+            NotifyBatchFolderStatus(restClient, batchFoldInfo.batchId, foldId, batchFoldInfo.currentDB,
+                status: "start", result: null, message: "start", errorMessage: null, storyboardId: storyboardId);
+            NotifyBatchFolderStatus(restClient, batchFoldInfo.batchId, foldId, batchFoldInfo.currentDB,
+                status: "end", result: result, message: message, errorMessage: errorMessage, storyboardId: storyboardId);
+        }
+
+        /// <summary>
         /// 解析单个 Fold storyboard 的名称，组装 <see cref="MarsFoldURLPara"/>，并循环调用 <see cref="RunFold"/>（fromBatch=true）。
         /// </summary>
         private static bool ExecuteBatchFoldItemViaRunFold(
@@ -2681,10 +2851,22 @@ namespace Mars.AutoTestingDriver
                 {
                     Logger.Error("ExecuteBatchFoldItemViaRunFold",
                         $"fromBatch|resolve name failed|foldId|{foldId}|sb|{storyboardId}|{strError}");
+                    // 未进入 RunFold：回写 PrepareFailed，避免执行行停在 Pending
+                    var prepClient = new MarsRESTfulApiClient(batchFoldInfo.currentDB);
+                    string prepApiBase = ResolveBatchFoldApiBaseUrl(batchFoldInfo, prepClient, out _);
+                    if (!string.IsNullOrWhiteSpace(prepApiBase))
+                    {
+                        prepClient.webURLPreFix = prepApiBase;
+                        MarsRESTfulApiClient.setWebURLPrefix(prepApiBase);
+                    }
+                    NotifyBatchFolderStatusOutsideRunFold(
+                        prepClient, batchFoldInfo, foldId, storyboardId,
+                        result: "PrepareFailed", message: strError, errorMessage: strError);
                     return false;
                 }
 
                 // 组装与单条 Fold 同形的参数；Continue/IgnoreError 来自 BatchFold URL/启动参数
+                // foldId / batchId 供 RunFold 起止调用 batchFolderStatusUpdate
                 var foldInfo = new MarsFoldURLPara
                 {
                     userName = batchFoldInfo.userName,
@@ -2698,6 +2880,8 @@ namespace Mars.AutoTestingDriver
                     ignoreError = batchFoldInfo.ignoreError,
                     currentDB = batchFoldInfo.currentDB,
                     callBackServer = batchFoldInfo.callBackServer,
+                    foldId = foldId,
+                    batchId = batchFoldInfo.batchId,
                     isOk = true
                 };
 

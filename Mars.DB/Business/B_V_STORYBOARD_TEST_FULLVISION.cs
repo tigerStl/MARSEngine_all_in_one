@@ -1134,5 +1134,44 @@ order by stry.storyboard_detail_id,stry.Hist_id,stry.run_order
 #endif
         }
 
+        /// <summary>
+        /// Folder Batch 更新依赖。对应 <c>MarsEngine/update/StoryboardFullVisionForFolderBatch</c>，不修改 run type。
+        /// </summary>
+#if !_forWebSvc
+        public static bool UpdateDependsForFolderBatch(IEnumerable<V_STORYBOARD_TEST_FULLVISIONDTO> lstStoryBoardToChange,
+            string strAction, string strDefaultAction2,
+            ref string strError,
+            string strDBIdx)
+#else
+        public bool UpdateDependsForFolderBatch(IEnumerable<V_STORYBOARD_TEST_FULLVISIONDTO> lstStoryBoardToChange,
+            string strAction, string strDefaultAction2,
+            ref string strError,
+            string strDBIdx)
+#endif
+        {
+#if !_forWebClient
+            logger.logBegin("UpdateDependsForFolderBatch");
+            try
+            {
+                if (lstStoryBoardToChange == null) return true;
+                logger.Info("UpdateDependsForFolderBatch", string.Format("records:[{0}], skip RUN_TYPE update", lstStoryBoardToChange.Count()));
+                return true;
+            }
+            catch (Exception e)
+            {
+                logger.Error("UpdateDependsForFolderBatch", strError = e.Message, e);
+                return false;
+            }
+            finally
+            {
+                logger.logEnd("UpdateDependsForFolderBatch");
+            }
+#else
+            MarsRESTfulApiClient clnt = new MarsRESTfulApiClient(strDBIdx);
+            bool isOk = clnt.StoryboarTestFullVision_UpdateDependsForFolderBatch(lstStoryBoardToChange, strAction, strDefaultAction2, ref strError);
+            return isOk;
+#endif
+        }
+
     }
 }

@@ -313,6 +313,41 @@ namespace MarsEngineSvc.basicReturnDataStructure
 
 
     /// <summary>
+    /// POST /MarsEngine/batchFolderStatusUpdate 请求体（对齐 MARS_WebCore BatchFolderStatusUpdateBody）。
+    /// status=start 将最新执行行置 Running；status=end 写入 Result（Passed/Failed/...）。
+    /// </summary>
+    [Serializable]
+    public class BatchFolderStatusUpdateBody
+    {
+        public string CurrentDBIdx { get; set; }
+        public long BatchId { get; set; }
+        public long FolderId { get; set; }
+        /// <summary>start 或 end</summary>
+        public string Status { get; set; }
+        /// <summary>end 时写入执行行 STATUS：Passed / Failed / PrepareFailed / Skipped / Cancelled</summary>
+        public string Result { get; set; }
+        public string Message { get; set; }
+        public string ErrorMessage { get; set; }
+        public long? StoryboardId { get; set; }
+        public long? StoryboardRunId { get; set; }
+        public long? MarkId { get; set; }
+    }
+
+    /// <summary>
+    /// POST /MarsEngine/batchFolderStatusUpdate 成功/失败响应（对齐 Web 匿名对象）。
+    /// </summary>
+    [Serializable]
+    public class BatchFolderStatusUpdateResponse
+    {
+        public long batchId { get; set; }
+        public long folderId { get; set; }
+        public string phase { get; set; }
+        public string status { get; set; }
+        public string code { get; set; }
+        public string message { get; set; }
+    }
+
+    /// <summary>
     /// StoryboardListByFoldList 单行结果：foldId / FoldStoryboardId / order。
     /// 见 enginesvc-api.md § StoryboardListByFoldList。
     /// </summary>
