@@ -1238,6 +1238,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                     ||(string.Compare(P.AssignedTestObjectFromDB.DISPLAY_NAME, "EXECUTE",true)==0))
                     .FirstOrDefault();
             
+                bool resultRowOpened = false;
                 try
                 {
                     
@@ -1264,6 +1265,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                         storyBoardInfo.AssignedTestObjectFromDB.STORYBOARD_DETAIL_ID,
                         strCurrentDB
                         );
+                    resultRowOpened = true;
                     currentStoryboardMgr.LogTestCaseStart(storyBoardInfo.AssignedTestObjectFromDB.TEST_CASE_ID, 1,
                         //currentStoryboardMgr.currentApplication_id,
                         strCurrentDB);
@@ -1387,8 +1389,8 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
 
                             // change all 
                             /// 1, change current storyboard status and other depended storyboars
-                            /// BatchFold 不修改 run type，走 StoryboardFullVisionForFolderBatch
-                            bool dependsUpdated = isBatchFolderStoryboard
+                            /// Fold / BatchFold 不修改 run type，走 StoryboardFullVisionForFolderBatch
+                            bool dependsUpdated = isFoldOrBatchFold
                                 ? ChangeStoryboardAndItsDependsForFolderBatch(storyBoardInfo, lstAllStoryboardToExecute, ref strError, ref strAdv, ref strStack, strCurrentDB)
                                 : ChangeStoryboardAndItsDepends(storyBoardInfo, lstAllStoryboardToExecute, ref strError, ref strAdv, ref strStack, strCurrentDB);
                             if (!dependsUpdated)
@@ -1438,6 +1440,10 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 {
                     strError = e.Message;
                     Logger.Error("ExecuteTest", strError, e);
+                    if (resultRowOpened)
+                    {
+                        currentStoryboardMgr.UpdateTestReportResult(2, strError);
+                    }
                     return isOk = false;
                 }
                 finally

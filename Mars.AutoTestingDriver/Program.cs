@@ -16,6 +16,7 @@ using Mars.message.Business;
 using Mars.message.DataLayer;
 using Mars.message.Inter.MQCenter.cfg;
 using Mars.message.Inter.MQCenter.interProcess;
+using MarsTestFrame.SourceCode.com.Mars.BusinessLogic;
 using MarsTestFrame.SourceCode.systemUtil;
 using MarsTestFrame.SourceCode.xmlConfig;
 //using Mars.AutoTestingDriver.SystemUtil;
@@ -2264,6 +2265,82 @@ namespace Mars.AutoTestingDriver
         }
 
         /// <summary>
+        /// BatchFold 开始时调用 <c>POST /MarsEngine/folder-batches/{batchId}/start-run</c>。
+        /// 由服务端创建本轮执行记录并分配 LATEST_TEST_MARK_ID。失败返回 -1，后续仍按原逻辑生成 mark。
+        /// </summary>
+        private static long StartBatchFolderRun(MarsRESTfulApiClient restClient, MarsBatchFoldURLPara batchFoldInfo)
+        {
+            if (restClient == null || batchFoldInfo == null || batchFoldInfo.batchId <= 0)
+            {
+                return -1;
+            }
+
+            try
+            {
+                bool apiOk = false;
+                string apiErr = null;
+                long markId = restClient.StartBatchFolderRun(batchFoldInfo.batchId, batchFoldInfo.currentDB, ref apiOk, ref apiErr);
+                if (!apiOk || markId <= 0)
+                {
+                    Logger.Error("StartBatchFolderRun",
+                        $"FAILED batchId={batchFoldInfo.batchId}|markId={markId}|{apiErr}");
+                    return -1;
+                }
+
+                Logger.Info("StartBatchFolderRun",
+                    $"OK batchId={batchFoldInfo.batchId}|LATEST_TEST_MARK_ID={markId}");
+                return markId;
+            }
+            catch (Exception e)
+            {
+                Logger.Error("StartBatchFolderRun",
+                    $"Exception batchId={batchFoldInfo.batchId}|{e.Message}", e);
+                return -1;
+            }
+        }
+
+        /// <summary>
+        /// BatchFold 结束时调用 <c>POST /MarsEngine/folder-batches/{batchId}/close-result</c>。
+        /// 由服务端按 storyboard 结果写 ENDED_AT、STATUS 和 ERROR_MESSAGE。失败只记日志。
+        /// </summary>
+        private static void CloseBatchFolderResult(MarsBatchFoldURLPara batchFoldInfo)
+        {
+            if (batchFoldInfo == null || !batchFoldInfo.isOk || batchFoldInfo.batchId <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var restClient = new MarsRESTfulApiClient(batchFoldInfo.currentDB);
+                string apiBaseUrl = ResolveBatchFoldApiBaseUrl(batchFoldInfo, restClient, out _);
+                if (!string.IsNullOrWhiteSpace(apiBaseUrl))
+                {
+                    restClient.webURLPreFix = apiBaseUrl;
+                    MarsRESTfulApiClient.setWebURLPrefix(apiBaseUrl);
+                }
+
+                bool apiOk = false;
+                string apiErr = null;
+                restClient.CloseBatchFolderResult(batchFoldInfo.batchId, batchFoldInfo.currentDB, ref apiOk, ref apiErr);
+                if (!apiOk)
+                {
+                    Logger.Error("CloseBatchFolderResult",
+                        $"FAILED batchId={batchFoldInfo.batchId}|{apiErr}");
+                }
+                else
+                {
+                    Logger.Info("CloseBatchFolderResult", $"OK batchId={batchFoldInfo.batchId}");
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error("CloseBatchFolderResult",
+                    $"Exception batchId={batchFoldInfo.batchId}|{e.Message}", e);
+            }
+        }
+
+        /// <summary>
         /// 调用 Web <c>POST /MarsEngine/batchFolderStatusUpdate</c>。失败只记日志，不中断 Folder 执行。
         /// </summary>
         private static void NotifyBatchFolderStatus(
@@ -2650,6 +2727,8 @@ namespace Mars.AutoTestingDriver
                 int successCount = 0;
                 int failCount = 0;
                 List<long> failedFoldIds = new List<long>();
+                StoryboardDBRecordMgr.ShareBatchLatestTestMarkId = true;
+                StoryboardDBRecordMgr.BatchLatestTestMarkId = StartBatchFolderRun(restClient, batchFoldInfo);
 
                 for (int i = 0; i < foldSbResult.storyboardList.Count; i++)
                 {
@@ -2746,6 +2825,9 @@ namespace Mars.AutoTestingDriver
             }
             finally
             {
+                CloseBatchFolderResult(batchFoldInfo);
+                StoryboardDBRecordMgr.ShareBatchLatestTestMarkId = false;
+                StoryboardDBRecordMgr.BatchLatestTestMarkId = -1;
                 Logger.logEnd($"{iMark}|RunBatchFold");
             }
         }

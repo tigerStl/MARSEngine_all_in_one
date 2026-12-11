@@ -15,6 +15,7 @@ using System.IO;
 using Mars.message.AutoTestingDriver.SystemUtil.DataStructure;
 using Mars.AutoTestingDriver.ExecuteTestcase.keywordOp;
 using Mars.AutoTestingDriver.ExecuteTestcase;
+using Mars.AutoTestingDriver;
 
 namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
 {
@@ -36,6 +37,15 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
         private bool _isContinueToTest = false;
         private B_PROJ_TEST_RESULT storyBoardTestResult = new B_PROJ_TEST_RESULT();
         private long _currentTestMarkGroupId = -1;
+        /// <summary>
+        /// 仅 BatchFold 期间为 true。为 false 时 CreateNewTestMarkGroupId 与原来完全一致。
+        /// </summary>
+        internal static bool ShareBatchLatestTestMarkId = false;
+        /// <summary>
+        /// BatchFold 里第一次真正“生成新 mark”得到的 LATEST_TEST_MARK_ID。
+        /// 同一次 Batch 里后续再生成时复用；续跑查询已有 mark 的路径不读、不写它。
+        /// </summary>
+        internal static long BatchLatestTestMarkId = -1;
         private int miCurrentLoop = -1;
 
         private string currrentDBIdx = MarsEntitiesExtends.cnst_default_dbName;
@@ -138,13 +148,27 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
         internal void CreateNewTestMarkGroupId(string strDBIdx = MarsEntitiesExtends.cnst_default_dbName)
         {
             int iMark = new Random().Next(10000);
+            if (TryReuseBatchLatestTestMarkId(iMark))
+            {
+                Logger.logEnd("CreateNewTestMarkGroupId",
+                    $"{iMark}|batch mark|{_currentTestMarkGroupId}|sb|{_currentTestStoryboardId}");
+                return;
+            }
 #if _forWebClient
             Logger.logBegin("CreateNewTestMarkGroupId", $"{iMark}|db|{strDBIdx}|{this._currentTestStoryboardId}");
             MarsRESTfulApiClient webClient = new MarsRESTfulApiClient(strDBIdx);
             string strError = "";
             bool isOk = false;
             if (!_isContinueToTest)
-                _currentTestMarkGroupId = webClient.GetLastestTestMarkID(null,ref isOk, ref strError);
+            {
+                if (TryReuseBatchLatestTestMarkId(iMark))
+                    isOk = true;
+                else
+                {
+                    _currentTestMarkGroupId = webClient.GetLastestTestMarkID(null,ref isOk, ref strError);
+                    RememberGeneratedBatchLatestTestMarkId();
+                }
+            }
             else
             {
                 long l_currentStoryBoardId = -1;
@@ -155,14 +179,38 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
                 else
                 {
                     Logger.Warnning("CreateNewTestMarkGroupId", string.Format("Can't convert storyboard id [{0}] to long, new LasterTestMarkId is fetched", _currentTestStoryboardId));
-                    _currentTestMarkGroupId = webClient.GetLastestTestMarkID(null, ref isOk, ref strError);
+                    if (TryReuseBatchLatestTestMarkId(iMark))
+                        isOk = true;
+                    else
+                    {
+                        _currentTestMarkGroupId = webClient.GetLastestTestMarkID(null, ref isOk, ref strError);
+                        RememberGeneratedBatchLatestTestMarkId();
+                    }
                 }
 
+            }
+            if (_currentTestMarkGroupId <= 0 && !TryReuseBatchLatestTestMarkId(iMark))
+            {
+                Logger.Warnning("CreateNewTestMarkGroupId",
+                    $"{iMark}|LATEST_TEST_MARK_ID|{_currentTestMarkGroupId}|no positive mark, generate a new one|sb|{_currentTestStoryboardId}|{strError}");
+                _currentTestMarkGroupId = webClient.GetLastestTestMarkID(null, ref isOk, ref strError);
+                RememberGeneratedBatchLatestTestMarkId();
+            }
+            if (_currentTestMarkGroupId <= 0)
+            {
+                Logger.Error("CreateNewTestMarkGroupId",
+                    $"{iMark}|LATEST_TEST_MARK_ID still {_currentTestMarkGroupId}|{strError}|sb|{_currentTestStoryboardId}");
             }
 #else
 
             if (!_isContinueToTest)
-               _currentTestMarkGroupId = BoHelper.GetLastestTestMarkID(strDBIdx:strDBIdx);
+            {
+                if (!TryReuseBatchLatestTestMarkId(iMark))
+                {
+                    _currentTestMarkGroupId = BoHelper.GetLastestTestMarkID(strDBIdx:strDBIdx);
+                    RememberGeneratedBatchLatestTestMarkId();
+                }
+            }
             else
             {
                 long l_currentStoryBoardId = -1;
@@ -173,12 +221,47 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
                 else
                 {
                     Logger.Warnning("CreateNewTestMarkGroupId", string.Format("Can't convert storyboard id [{0}] to long, new LasterTestMarkId is fetched", _currentTestStoryboardId));
-                    _currentTestMarkGroupId = BoHelper.GetLastestTestMarkID(strDBIdx:strDBIdx);
+                    if (!TryReuseBatchLatestTestMarkId(iMark))
+                    {
+                        _currentTestMarkGroupId = BoHelper.GetLastestTestMarkID(strDBIdx:strDBIdx);
+                        RememberGeneratedBatchLatestTestMarkId();
+                    }
                 }
 
             }
+            if (_currentTestMarkGroupId <= 0 && !TryReuseBatchLatestTestMarkId(iMark))
+            {
+                Logger.Warnning("CreateNewTestMarkGroupId",
+                    $"{iMark}|LATEST_TEST_MARK_ID|{_currentTestMarkGroupId}|no positive mark, generate a new one|sb|{_currentTestStoryboardId}");
+                _currentTestMarkGroupId = BoHelper.GetLastestTestMarkID(strDBIdx: strDBIdx);
+                RememberGeneratedBatchLatestTestMarkId();
+            }
+            if (_currentTestMarkGroupId <= 0)
+            {
+                Logger.Error("CreateNewTestMarkGroupId",
+                    $"{iMark}|LATEST_TEST_MARK_ID still {_currentTestMarkGroupId}|sb|{_currentTestStoryboardId}");
+            }
 #endif
             Logger.logEnd("InitializeTestReportResult", $"{iMark}|_currentTestStoryboardId|{_currentTestStoryboardId}|MarkGroundId|{_currentTestMarkGroupId}|{isOk}|{strError}|");
+        }
+
+        private bool TryReuseBatchLatestTestMarkId(int iMark)
+        {
+            if (!ShareBatchLatestTestMarkId || BatchLatestTestMarkId <= 0)
+                return false;
+            _currentTestMarkGroupId = BatchLatestTestMarkId;
+            Logger.Info("CreateNewTestMarkGroupId",
+                $"{iMark}|reuse batch LATEST_TEST_MARK_ID|{_currentTestMarkGroupId}|sb|{_currentTestStoryboardId}");
+            return true;
+        }
+
+        private void RememberGeneratedBatchLatestTestMarkId()
+        {
+            if (!ShareBatchLatestTestMarkId || BatchLatestTestMarkId > 0 || _currentTestMarkGroupId <= 0)
+                return;
+            BatchLatestTestMarkId = _currentTestMarkGroupId;
+            Logger.Info("CreateNewTestMarkGroupId",
+                $"remember batch LATEST_TEST_MARK_ID|{BatchLatestTestMarkId}|sb|{_currentTestStoryboardId}");
         }
 
         internal void InitializeTestReportResult(long? testCaseKeyId,long currentStoryBoardDetail_id, 
@@ -194,7 +277,9 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
             storyBoardTestResult.TEST_MODE = (short)(_isBaseLineTest ? 1 : 0);
             storyBoardTestResult.TEST_RESULT_IN_TEXT = cnst_initialiazation_msg;
             storyBoardTestResult.TEST_RESULT = (short)MARSE_TESETRESULT.E_INITIALIZATION;
-            storyBoardTestResult.LATEST_TEST_MARK_ID = _currentTestMarkGroupId;
+            storyBoardTestResult.LATEST_TEST_MARK_ID = _currentTestMarkGroupId > 0
+                ? _currentTestMarkGroupId
+                : (long?)null;
 
             /// clear TC Log information
             currentTestCaseLog.Clear();
@@ -244,7 +329,8 @@ namespace MarsTestFrame.SourceCode.com.Mars.BusinessLogic
             string strDBError = "";
             try
             {                
-                int iError = BoHelper.UpdateStoryBoardTestResult(storyBoardTestResult, ref strDBError, currrentDBIdx);
+                bool skipRunType = AutoTestingDriverEntry.IsFoldOrBatchFoldMode;
+                int iError = BoHelper.UpdateStoryBoardTestResult(storyBoardTestResult, ref strDBError, currrentDBIdx, skipRunType);
                 if (iError != 1)
                 {
                     Logger.Error("UpdateTestReportResult", string.Format("Exceceptions or error occurs when call BoHelper.UpdateStoryBoardTestResult, Error:\r\n[{0}]", strDBError));

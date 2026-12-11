@@ -674,11 +674,13 @@ namespace Mars.message.DataLayer
                                       where (stb.STORYBOARD_ID == l_currentStoryBoardId)
                                          && (stb.STORYBOARD_ID == (long)(stb_dtl.STORYBOARD_ID ?? -1))
                                          && (stb_dtl.STORYBOARD_DETAIL_ID == lstMark.STORYBOARD_DETAIL_ID)
+                                         && lstMark.LATEST_TEST_MARK_ID > 0
                                       orderby lstMark.LATEST_TEST_MARK_ID descending
-                                      select lstMark;
-            if (queryForMaxLastMark.FirstOrDefault() != null)
-                return queryForMaxLastMark.FirstOrDefault().LATEST_TEST_MARK_ID ?? -1;
-            return -1;
+                                      select lstMark.LATEST_TEST_MARK_ID;
+            long? maxMark = queryForMaxLastMark.FirstOrDefault();
+            if (maxMark == null || maxMark <= 0)
+                return -1;
+            return maxMark.Value;
         }
 
         public static long GetApplicationIdByName(string strDBIdx, string applicationName)
@@ -807,9 +809,9 @@ namespace Mars.message.DataLayer
         internal const short CNST_RUN_TYPE_FAI = 16; //FAILUE
 
 #if !_forWebSvc
-        public static int UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError,string strDBIdx)
+        public static int UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError,string strDBIdx, bool skipRunTypeUpdate = false)
 #else
-        public int UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError,string strDBIdx)
+        public int UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError,string strDBIdx, bool skipRunTypeUpdate = false)
 #endif
         {
 #if !_forWebClient
@@ -841,7 +843,13 @@ namespace Mars.message.DataLayer
                     }
                     return 0;
                 }
-                isOk = B_PROJ_TC_MGR.UpdateStatusByConnection(dbCnn, storyBoardTestResult.STORYBOARD_DETAIL_ID ?? -1, ref strError);
+                if (skipRunTypeUpdate)
+                {
+                    Logger.Info("UpdateStoryBoardTestResult", "folder/batch mode, skip RUN_TYPE update");
+                    isOk = true;
+                }
+                else
+                    isOk = B_PROJ_TC_MGR.UpdateStatusByConnection(dbCnn, storyBoardTestResult.STORYBOARD_DETAIL_ID ?? -1, ref strError);
                 if (!isOk)
                 {
                     try
@@ -928,7 +936,7 @@ namespace Mars.message.DataLayer
 #endregion
 #else
             MarsRESTfulApiClient clnt = new MarsRESTfulApiClient(strDBIdx);
-            int iRslt = clnt.boHelper_UpdateStoryBoardTestResult(storyBoardTestResult, ref strError);
+            int iRslt = clnt.boHelper_UpdateStoryBoardTestResult(storyBoardTestResult, ref strError, skipRunTypeUpdate);
             return iRslt;
 #endif
         }

@@ -173,6 +173,11 @@ namespace MarsEngineSvc.basicReturnDataStructure
     {
         [DataMember]
         public IEnumerable<B_PROJ_TEST_RESULT> Proj_Test_Results;
+        /// <summary>
+        /// Folder / BatchFold：只更新测试结果，不把 T_PROJ_TC_MGR.RUN_TYPE 从 RUN 改成 DONE。
+        /// </summary>
+        [DataMember]
+        public bool skipRunTypeUpdate;
     }
 
     [Serializable, DataContract]

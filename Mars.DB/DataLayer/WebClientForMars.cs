@@ -1228,6 +1228,171 @@ namespace Mars.message.DataLayer
         /// <c>status=end</c>：写入 Result（Passed/Failed/PrepareFailed/...）并结束该 Folder 执行。
         /// </para>
         /// </summary>
+        /// <summary>
+        /// POST /MarsEngine/folder-batches/{batchId}/start-run
+        /// Creates execution rows and returns the shared LATEST_TEST_MARK_ID.
+        /// </summary>
+        public long StartBatchFolderRun(long batchId, string currentDB, ref bool isOk, ref string strError)
+        {
+            isOk = false;
+            strError = null;
+            Logger.logBegin(nameof(StartBatchFolderRun), $"batchId:[{batchId}] db:[{currentDB}]");
+            try
+            {
+                if (batchId <= 0)
+                {
+                    strError = "batchId is required for start-run";
+                    Logger.Error(nameof(StartBatchFolderRun), strError);
+                    return -1;
+                }
+                if (string.IsNullOrWhiteSpace(currentDB))
+                    currentDB = currentDBIdx;
+                if (string.IsNullOrWhiteSpace(currentDB))
+                {
+                    strError = "currentDBIdx is required for start-run";
+                    Logger.Error(nameof(StartBatchFolderRun), strError);
+                    return -1;
+                }
+                if (string.IsNullOrWhiteSpace(WebURLPrefix))
+                {
+                    strError = "API base url is empty. Provide callBackServer or configure MarsEngineSvc_url.";
+                    Logger.Error(nameof(StartBatchFolderRun), strError);
+                    return -1;
+                }
+
+                string strURL = BuildURL("MarsEngine/folder-batches/" + batchId + "/start-run", ref isOk, ref strError);
+                if (!isOk || string.IsNullOrWhiteSpace(strURL))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "BuildURL failed for start-run";
+                    Logger.Error(nameof(StartBatchFolderRun), strError);
+                    return -1;
+                }
+
+                string strJson = JsonConvert.SerializeObject(new { currentDBIdx = currentDB });
+                using (var httpClient = new System.Net.Http.HttpClient())
+                {
+                    var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
+                    HttpResponseMessage rsp = httpClient.PostAsync(strURL, httpContent).GetAwaiter().GetResult();
+                    string strData = rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    Logger.Info(nameof(StartBatchFolderRun),
+                        $"AFTER_HTTP_POST http={(int)rsp.StatusCode} {rsp.StatusCode} body=[{strData}]");
+                    if (!rsp.IsSuccessStatusCode)
+                    {
+                        strError = $"start-run failed HTTP {(int)rsp.StatusCode}: {strData}";
+                        Logger.Error(nameof(StartBatchFolderRun), strError);
+                        isOk = false;
+                        return -1;
+                    }
+
+                    var started = JsonConvert.DeserializeObject<BatchFolderStartRunResponse>(strData);
+                    long markId = started == null ? 0 : started.markId;
+                    if (markId <= 0)
+                    {
+                        strError = "start-run did not return a LATEST_TEST_MARK_ID";
+                        Logger.Error(nameof(StartBatchFolderRun), strError + "|" + strData);
+                        isOk = false;
+                        return -1;
+                    }
+
+                    isOk = true;
+                    return markId;
+                }
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = $"Exception in StartBatchFolderRun: {e.Message}";
+                Logger.Error(nameof(StartBatchFolderRun), strError, e);
+                return -1;
+            }
+            finally
+            {
+                Logger.logEnd(nameof(StartBatchFolderRun), $"isOk={isOk}");
+            }
+        }
+
+        private sealed class BatchFolderStartRunResponse
+        {
+            public long batchId { get; set; }
+            public int runNo { get; set; }
+            public long markId { get; set; }
+        }
+
+        /// <summary>
+        /// POST /MarsEngine/folder-batches/{batchId}/close-result
+        /// Closes the latest batch run from storyboard test results.
+        /// </summary>
+        public bool CloseBatchFolderResult(long batchId, string currentDB, ref bool isOk, ref string strError)
+        {
+            isOk = false;
+            strError = null;
+            Logger.logBegin(nameof(CloseBatchFolderResult), $"batchId:[{batchId}] db:[{currentDB}]");
+            try
+            {
+                if (batchId <= 0)
+                {
+                    strError = "batchId is required for close-result";
+                    Logger.Error(nameof(CloseBatchFolderResult), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(currentDB))
+                    currentDB = currentDBIdx;
+                if (string.IsNullOrWhiteSpace(currentDB))
+                {
+                    strError = "currentDBIdx is required for close-result";
+                    Logger.Error(nameof(CloseBatchFolderResult), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(WebURLPrefix))
+                {
+                    strError = "API base url is empty. Provide callBackServer or configure MarsEngineSvc_url.";
+                    Logger.Error(nameof(CloseBatchFolderResult), strError);
+                    return false;
+                }
+
+                string strURL = BuildURL("MarsEngine/folder-batches/" + batchId + "/close-result", ref isOk, ref strError);
+                if (!isOk || string.IsNullOrWhiteSpace(strURL))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "BuildURL failed for close-result";
+                    Logger.Error(nameof(CloseBatchFolderResult), strError);
+                    return false;
+                }
+
+                string strJson = JsonConvert.SerializeObject(new { currentDBIdx = currentDB });
+                using (var httpClient = new System.Net.Http.HttpClient())
+                {
+                    var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
+                    HttpResponseMessage rsp = httpClient.PostAsync(strURL, httpContent).GetAwaiter().GetResult();
+                    string strData = rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    Logger.Info(nameof(CloseBatchFolderResult),
+                        $"AFTER_HTTP_POST http={(int)rsp.StatusCode} {rsp.StatusCode} body=[{strData}]");
+                    if (!rsp.IsSuccessStatusCode)
+                    {
+                        strError = $"close-result failed HTTP {(int)rsp.StatusCode}: {strData}";
+                        Logger.Error(nameof(CloseBatchFolderResult), strError);
+                        isOk = false;
+                        return false;
+                    }
+
+                    isOk = true;
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = $"Exception in CloseBatchFolderResult: {e.Message}";
+                Logger.Error(nameof(CloseBatchFolderResult), strError, e);
+                return false;
+            }
+            finally
+            {
+                Logger.logEnd(nameof(CloseBatchFolderResult), $"isOk={isOk}");
+            }
+        }
+
         public bool BatchFolderStatusUpdate(BatchFolderStatusUpdateBody body, ref bool isOk, ref string strError)
         {
             isOk = false;
@@ -1932,7 +2097,7 @@ namespace Mars.message.DataLayer
             }
         }
 
-        internal int boHelper_UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError)
+        internal int boHelper_UpdateStoryBoardTestResult(B_PROJ_TEST_RESULT storyBoardTestResult, ref string strError, bool skipRunTypeUpdate = false)
         {
             try
             {
@@ -1944,20 +2109,16 @@ namespace Mars.message.DataLayer
                 }
                 strError = "";
                 bool isOk = false;
-                //string strURL = BuildURL("MarsEngine/update/TestResult", ref isOk, ref strError);
-                //if (!isOk)
-                //{
-                //    if (string.IsNullOrEmpty(strError))
-                //    {
-                //        strError = "can't build URL for insert/SystemLookup";
-                //    }
-                //    return -1;
-                //}
-                RESTfulProjTestResult rslt = DoPut<RESTfulProjTestResult>("MarsEngine/update/TestResult", new RESTfulProjTestResult()
+                string api = skipRunTypeUpdate
+                    ? "MarsEngine/update/TestResultForFolderBatch"
+                    : "MarsEngine/update/TestResult";
+                Logger.Info("boHelper_UpdateStoryBoardTestResult", $"api|{api}|skipRunType|{skipRunTypeUpdate}");
+                RESTfulProjTestResult rslt = DoPut<RESTfulProjTestResult>(api, new RESTfulProjTestResult()
                 {
                     objectType = (int)RESTfulObjectType.systemLookup,
                     currentDBIdx = this.currentDBIdx,
-                    Proj_Test_Results = new List<B_PROJ_TEST_RESULT>() { storyBoardTestResult }
+                    Proj_Test_Results = new List<B_PROJ_TEST_RESULT>() { storyBoardTestResult },
+                    skipRunTypeUpdate = skipRunTypeUpdate
                 }, ref isOk, ref strError);
                 if ((!isOk)
                     || (rslt == null)
