@@ -112,6 +112,18 @@ namespace Mars.AutoTestingDriver
             }
         }
 
+        public static long ActiveFolderId { get; private set; }
+        public static bool ActiveFolderIsBatch { get; private set; }
+        public static long ActiveBatchId { get; private set; }
+
+        public static bool ReconnectTestMonitor(string accountName, ref string strError)
+        {
+            int port = 0;
+            string advice = "";
+            string stack = "";
+            return startTestMonitorSvc(accountName, ref port, ref strError, ref advice, ref stack);
+        }
+
         /// <summary>
         /// 统一记录 ClickOnce / Main 分流分支日志，便于对照当前进入了哪条处理路径。
         /// 仅写日志，不改变任何业务逻辑。
@@ -709,10 +721,14 @@ namespace Mars.AutoTestingDriver
                 string strAddressAndPort = "";
 
 
-                Console.WindowHeight = 20;
-                Console.WindowWidth = 80;
-                SetWindowPosition(100, Screen.PrimaryScreen.Bounds.Height - 300, 500, 100);
-                Console.Title = "MARS Test console";
+                bool forgePilot = args.Length >= 2 && args[0] == "-source" && args[1] == "ForgePilot";
+                if (!forgePilot)
+                {
+                    Console.WindowHeight = 20;
+                    Console.WindowWidth = 80;
+                    SetWindowPosition(100, Screen.PrimaryScreen.Bounds.Height - 300, 500, 100);
+                    Console.Title = "MARS Test console";
+                }
                 Console.WriteLine("MARS BEGIN....");
                 //Console.SetWindowPosition(0, Screen.PrimaryScreen.Bounds.Height - 200);
 
@@ -737,7 +753,11 @@ namespace Mars.AutoTestingDriver
                 CommdLineOptions options = new CommdLineOptions();               
                 if ((args.Length > 0) && (args[0].StartsWith("-")))
                 {
-                    options.init(args, 1);
+                    if (forgePilot)
+                    {
+                        if (!options.TryInitForgePilot(args)) return MarsDriverConst.exit_code_error_paraFormat;
+                    }
+                    else options.init(args, 1);
                     string strSpyPID = options.GetOptionStringValue("-spy");
                     if (!string.IsNullOrEmpty(strSpyPID))
                     {
@@ -790,8 +810,7 @@ namespace Mars.AutoTestingDriver
                         return 2;
                     }
                     string strSource = options.GetOptionStringValue("-source");
-                    if ((!string.IsNullOrEmpty(strSource))
-                        && cnst_para_source_jenkins.Equals(strSource, StringComparison.OrdinalIgnoreCase))
+                    if (forgePilot || cnst_para_source_jenkins.Equals(strSource, StringComparison.OrdinalIgnoreCase))
                     {
                         // ci 集成沉默模式
                         Console.WriteLine($"source:[{strSource}]");
@@ -830,6 +849,11 @@ namespace Mars.AutoTestingDriver
                             Console.WriteLine($"before test Storyboard:{StoryboardExecute.TestStoryInfoFromCICmd.ProjectName}.{StoryboardExecute.TestStoryInfoFromCICmd.StoryboardName}");
                             bool isQuitMain = false;
                             isOk = StoryboardExecute.ExecuteTestFromCI(ref strError, ref isQuitMain);
+                            // A handoff to another engine is not a completed verification.
+                            if (forgePilot)
+                                return isOk && !isQuitMain && StoryboardExecute.CompletedCiCases > 0
+                                    ? MarsDriverConst.exit_code_ForgePilot_Ok
+                                    : MarsDriverConst.exit_code_ExeTestFromCI_Failed;
                             if (isQuitMain)
                             {
                                 Console.WriteLine("Quit itself");
@@ -1920,6 +1944,10 @@ namespace Mars.AutoTestingDriver
                         ?? GetParaValueByIdx(arrParameters, "-uuid", null)
                         ?? MarsGlobarVar.UUID_FROM_WEB
                 };
+                string foldIdRaw = GetParaValueByIdx(arrParameters, "-FoldId", null)
+                    ?? GetParaValueByIdx(arrParameters, "-foldId", null);
+                if (long.TryParse(foldIdRaw, out long parsedFoldId) && parsedFoldId > 0)
+                    info.foldId = parsedFoldId;
 
                 // 去掉 CombinParaFromURI 可能加上的引号包裹
                 if (!string.IsNullOrEmpty(info.storyBoardName)
@@ -2000,6 +2028,11 @@ namespace Mars.AutoTestingDriver
                 "-Uuid",
                 foldInfo.uuid
             };
+            if (foldInfo.foldId > 0)
+            {
+                lst.Add("-FoldId");
+                lst.Add(foldInfo.foldId.ToString());
+            }
             return lst.ToArray();
         }
 
@@ -2039,7 +2072,16 @@ namespace Mars.AutoTestingDriver
             string batchEndMessage = null;
             string batchEndError = null;
             bool reportBatchFolderStatus = false;
+            long folderExecutionId = 0;
+            bool ownedFolderMark = false;
+            string folderEndNotice = null;
 
+            StoryboardExecute.ResetBreakpointAbort();
+            ActiveFolderId = foldInfo?.foldId ?? 0;
+            ActiveFolderIsBatch = fromBatch;
+            ActiveBatchId = fromBatch
+                ? (foldInfo != null && foldInfo.batchId > 0 ? foldInfo.batchId : (CurrentBatchFoldInfo != null ? CurrentBatchFoldInfo.batchId : 0))
+                : 0;
             LogDispatchBranch("RunFold", $"mark={iMark}|begin|origin={originTag}|{foldInfo}");
             Logger.logBegin($"{iMark}|RunFold|origin={originTag}");
             Console.WriteLine($"RunFold begin.... origin={originTag} {foldInfo}");
@@ -2132,6 +2174,17 @@ namespace Mars.AutoTestingDriver
                     Logger.Error("RunFold",
                         $"origin=BatchFold|skip batchFolderStatusUpdate start|BatchId={reportBatchId}|foldId={reportFoldId}");
                 }
+                else if (foldInfo.foldId > 0)
+                {
+                    StartStandaloneFolderExecution(restClient, foldInfo, reportStoryboardId ?? 0,
+                        ref folderExecutionId, ref ownedFolderMark);
+                }
+                else if (!fromBatch)
+                {
+                    Logger.Error("RunFold",
+                        "skip T_FOLDER_EXECUTION insert|foldId is missing. Pass foldId on the URL or -FoldId on the command line.");
+                    Console.WriteLine("RunFold: foldId is 0, T_FOLDER_EXECUTION will not be created. Add -FoldId.");
+                }
 
                 // ---- 前置 3：keyword mapping（与 RunTestCaseOrTestStoryBoard 一致，失败不阻断）----
                 LogDispatchBranch("RunFold.KeywordMapping", $"origin={originTag}|getKeywordMappingInfo from server");
@@ -2165,14 +2218,21 @@ namespace Mars.AutoTestingDriver
                     batchEndMessage = strError;
                     if (!fromBatch)
                     {
-                        MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A",
-                            string.IsNullOrEmpty(strAdv) ? "Ensure the first test case of the Fold storyboard is Login" : strAdv,
-                            "N/A", strStack ?? Environment.StackTrace, true);
+                        folderEndNotice = strError;
                     }
                     exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
                     return exitCode;
                 }
                 LogDispatchBranch("RunFold.ValidateFirstLogin.OK", $"origin={originTag}|first test case is Login");
+
+                StoryboardExecute.PrepareBreakpoints(
+                    foldInfo.storyBoardId,
+                    foldInfo.foldId,
+                    fromBatch,
+                    fromBatch ? reportBatchId : foldInfo.batchId,
+                    foldInfo.currentDB);
+                Logger.Info("RunFold",
+                    $"origin={originTag}|breakpoints loaded|sb={foldInfo.storyBoardId}|folder={foldInfo.foldId}|DBIdx={foldInfo.currentDB}");
 
                 // ---- 调用 ExecuteTest（签名/语义严格对齐 RunTestCaseOrTestStoryBoard，不改 ExecuteTest）----
                 // ExecuteTest(account, storyboardId, storyboardName, appId, mode,
@@ -2217,8 +2277,7 @@ namespace Mars.AutoTestingDriver
                     }
                     else
                     {
-                        MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack,
-                            StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                        folderEndNotice = strError;
                     }
                     exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
                     return exitCode;
@@ -2243,7 +2302,7 @@ namespace Mars.AutoTestingDriver
                 batchEndError = strError;
                 batchEndMessage = strError;
                 if (!fromBatch)
-                    MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack, true);
+                    folderEndNotice = strError;
                 exitCode = MarsDriverConst.exit_code_ExeFold_Failed;
                 return exitCode;
             }
@@ -2260,7 +2319,113 @@ namespace Mars.AutoTestingDriver
                         errorMessage: batchEndError,
                         storyboardId: reportStoryboardId);
                 }
+                if (folderExecutionId > 0 && restClient != null)
+                {
+                    CompleteStandaloneFolderExecution(restClient, foldInfo, folderExecutionId, batchEndResult, batchEndError);
+                }
+                if (!fromBatch && !string.IsNullOrWhiteSpace(folderEndNotice))
+                {
+                    MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(
+                        "Folder execution finished with errors.\r\n" + folderEndNotice,
+                        "N/A", "N/A", "N/A",
+                        "The folder execution record has been closed.",
+                        "N/A",
+                        string.IsNullOrEmpty(strStack) ? "N/A" : strStack,
+                        false);
+                }
+                if (ownedFolderMark)
+                {
+                    StoryboardDBRecordMgr.ShareBatchLatestTestMarkId = false;
+                    StoryboardDBRecordMgr.BatchLatestTestMarkId = -1;
+                }
                 Logger.logEnd($"{iMark}|RunFold|origin={originTag}|exit={exitCode}|batchResult={batchEndResult}");
+            }
+        }
+
+        /// <summary>
+        /// 单条 -Fold 开始时创建 T_FOLDER_EXECUTION，并把返回的 mark 作为本 folder storyboard 的 LATEST_TEST_MARK_ID。
+        /// BatchFold 不走这里，避免覆盖 batch 共用的 mark。
+        /// </summary>
+        private static void StartStandaloneFolderExecution(
+            MarsRESTfulApiClient restClient,
+            MarsFoldURLPara foldInfo,
+            long storyboardId,
+            ref long folderExecutionId,
+            ref bool ownedFolderMark)
+        {
+            if (restClient == null || foldInfo == null || foldInfo.foldId <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                string apiErr = null;
+                long markId = 0;
+                bool started = restClient.StartFolderExecution(
+                    foldInfo.foldId,
+                    storyboardId,
+                    foldInfo.currentDB,
+                    foldInfo.appId,
+                    foldInfo.mode,
+                    foldInfo.isContinue,
+                    foldInfo.ignoreError,
+                    foldInfo.uuid,
+                    out folderExecutionId,
+                    out markId,
+                    ref apiErr);
+                if (!started || markId <= 0)
+                {
+                    Logger.Error("StartStandaloneFolderExecution",
+                        $"FAILED foldId={foldInfo.foldId}|{apiErr}");
+                    folderExecutionId = 0;
+                    return;
+                }
+
+                if (!StoryboardDBRecordMgr.ShareBatchLatestTestMarkId)
+                {
+                    StoryboardDBRecordMgr.ShareBatchLatestTestMarkId = true;
+                    StoryboardDBRecordMgr.BatchLatestTestMarkId = markId;
+                    ownedFolderMark = true;
+                }
+
+                Logger.Info("StartStandaloneFolderExecution",
+                    $"OK foldId={foldInfo.foldId}|executionId={folderExecutionId}|MARK_ID={markId}");
+            }
+            catch (Exception e)
+            {
+                folderExecutionId = 0;
+                Logger.Error("StartStandaloneFolderExecution", e.Message, e);
+            }
+        }
+
+        private static void CompleteStandaloneFolderExecution(
+            MarsRESTfulApiClient restClient,
+            MarsFoldURLPara foldInfo,
+            long executionId,
+            string result,
+            string errorMessage)
+        {
+            try
+            {
+                bool apiOk = false;
+                string apiErr = null;
+                string currentDB = foldInfo != null ? foldInfo.currentDB : null;
+                restClient.CompleteFolderExecution(executionId, currentDB, result, errorMessage, ref apiOk, ref apiErr);
+                if (!apiOk)
+                {
+                    Logger.Error("CompleteStandaloneFolderExecution",
+                        $"FAILED executionId={executionId}|{apiErr}");
+                }
+                else
+                {
+                    Logger.Info("CompleteStandaloneFolderExecution",
+                        $"OK executionId={executionId}|result={result}");
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error("CompleteStandaloneFolderExecution", e.Message, e);
             }
         }
 
@@ -2279,7 +2444,8 @@ namespace Mars.AutoTestingDriver
             {
                 bool apiOk = false;
                 string apiErr = null;
-                long markId = restClient.StartBatchFolderRun(batchFoldInfo.batchId, batchFoldInfo.currentDB, ref apiOk, ref apiErr);
+                long markId = restClient.StartBatchFolderRun(
+                    batchFoldInfo.batchId, batchFoldInfo.currentDB, ref apiOk, ref apiErr, batchFoldInfo.mode);
                 if (!apiOk || markId <= 0)
                 {
                     Logger.Error("StartBatchFolderRun",
@@ -2615,6 +2781,7 @@ namespace Mars.AutoTestingDriver
         private static int RunBatchFold(MarsBatchFoldURLPara batchFoldInfo,
             ref string strError, ref string strAdv, ref string strStack)
         {
+            StoryboardExecute.ResetBreakpointAbort();
             int iMark = new Random().Next();
             LogDispatchBranch("RunBatchFold", $"mark={iMark}|begin|{batchFoldInfo}");
             Logger.logBegin($"{iMark}|RunBatchFold");
@@ -2702,6 +2869,15 @@ namespace Mars.AutoTestingDriver
                     Logger.Info("RunBatchFold",
                         $"foldMap|order={itm.order}|foldId={itm.foldId}|FoldStoryboardId={itm.FoldStoryboardId}");
                     Console.WriteLine($"\tfold order={itm.order} foldId={itm.foldId} -> storyboardId={itm.FoldStoryboardId}");
+                    if (itm.FoldStoryboardId > 0)
+                    {
+                        StoryboardExecute.PrepareBreakpoints(
+                            itm.FoldStoryboardId.ToString(),
+                            itm.foldId,
+                            true,
+                            batchFoldInfo.batchId,
+                            batchFoldInfo.currentDB);
+                    }
                 }
 
                 // --------------------------------------------------------------------------------
@@ -2793,6 +2969,13 @@ namespace Mars.AutoTestingDriver
                         Console.WriteLine($"BatchFold foldId={foldId} storyboardId={storyboardId} FAILED (abort this Fold SB, continue next): {itemError}");
                         Logger.Error("RunBatchFold",
                             $"item FAILED fromBatch|abort this Fold storyboard|continue next|foldId|{foldId}|sb|{storyboardId}|{itemError}");
+                        if (StoryboardExecute.BreakpointAbortRequested)
+                        {
+                            strError = StoryboardExecute.BreakpointAbortMessage;
+                            Console.WriteLine("BatchFold aborted: breakpoint 中止");
+                            Logger.Info("RunBatchFold", "aborted by breakpoint exit; remaining folders will not run");
+                            break;
+                        }
                         // 按需求：任一 Fold SB 失败后不中断 batch，直接跳到下一个 Fold storyboard
                     }
                 }
@@ -2803,6 +2986,14 @@ namespace Mars.AutoTestingDriver
                 Console.WriteLine($"BatchFold finished. success={successCount}, failed={failCount}, failedFoldIds=[{string.Join(",", failedFoldIds)}]");
                 Logger.Info("RunBatchFold", $"finished|success|{successCount}|failed|{failCount}|failedFoldIds|{string.Join(",", failedFoldIds)}");
                 LogDispatchBranch("RunBatchFold.Finished", $"success={successCount}, failed={failCount}");
+
+                if (StoryboardExecute.BreakpointAbortRequested)
+                {
+                    strError = StoryboardExecute.BreakpointAbortMessage;
+                    strAdv = "Breakpoint exit stopped the batch.";
+                    strStack = Environment.StackTrace;
+                    return MarsDriverConst.exit_code_ExeBatchFold_Failed;
+                }
 
                 if (failCount > 0)
                 {

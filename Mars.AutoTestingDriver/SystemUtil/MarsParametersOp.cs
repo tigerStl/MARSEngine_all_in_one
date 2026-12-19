@@ -614,6 +614,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
         public const string QUERY_IGNORE_ERROR = "IgnoreError";
         public const string QUERY_CURRENT_DB = "currentDB";
         public const string QUERY_CALLBACK_SERVER = "callBackServer";
+        public const string QUERY_FOLD_ID = "foldId";
 
         public string userName { get; set; }
         public string uuid { get; set; }
@@ -741,6 +742,8 @@ namespace Mars.AutoTestingDriver.SystemUtil
                 mode = query.Get(QUERY_MODE);
                 currentDB = query.Get(QUERY_CURRENT_DB);
                 callBackServer = query.Get(QUERY_CALLBACK_SERVER);
+                if (long.TryParse(query.Get(QUERY_FOLD_ID), out long parsedFoldId) && parsedFoldId > 0)
+                    foldId = parsedFoldId;
 
                 string strContinue = query.Get(QUERY_CONTINUE);
                 if (string.IsNullOrWhiteSpace(strContinue) || !bool.TryParse(strContinue.Trim(), out bool cont))

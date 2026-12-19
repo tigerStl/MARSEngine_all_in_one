@@ -75,6 +75,35 @@ namespace Mars.message.DataLayer
             }
         }
 
+        public string GetFolderStoryboardBreakpoints(long storyboardId, long folderId, int isBatch, long batchId, ref bool isOk, ref string strError)
+        {
+            try
+            {
+                string prefix = webURLPreFix ?? "";
+                if (!prefix.EndsWith("/"))
+                {
+                    prefix += "/";
+                }
+                string dbIdx = Uri.EscapeDataString(currentDBIdx ?? "");
+                string url = $"{prefix}MarsEngine/folder-storyboard-breakpoints?storyboardId={storyboardId}&folderId={folderId}&isBatch={isBatch}&batchId={batchId}&DBIdx={dbIdx}&currentDBIdx={dbIdx}";
+                Logger.Info("GetFolderStoryboardBreakpoints", $"BEFORE_HTTP_GET url=[{url}] DBIdx=[{currentDBIdx}]");
+                string data = GetURLData(url);
+                isOk = !string.IsNullOrWhiteSpace(data);
+                if (!isOk)
+                {
+                    strError = "folder-storyboard-breakpoints returned empty";
+                }
+                return data;
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = e.Message;
+                Logger.Error("GetFolderStoryboardBreakpoints", e.Message, e);
+                return null;
+            }
+        }
+
         public string getKeywordMappingInfo(ref string strError, ref bool isOk)
         {
             int iMark = new Random().Next();
@@ -1232,11 +1261,11 @@ namespace Mars.message.DataLayer
         /// POST /MarsEngine/folder-batches/{batchId}/start-run
         /// Creates execution rows and returns the shared LATEST_TEST_MARK_ID.
         /// </summary>
-        public long StartBatchFolderRun(long batchId, string currentDB, ref bool isOk, ref string strError)
+        public long StartBatchFolderRun(long batchId, string currentDB, ref bool isOk, ref string strError, string mode = null)
         {
             isOk = false;
             strError = null;
-            Logger.logBegin(nameof(StartBatchFolderRun), $"batchId:[{batchId}] db:[{currentDB}]");
+            Logger.logBegin(nameof(StartBatchFolderRun), $"batchId:[{batchId}] db:[{currentDB}] mode:[{mode}]");
             try
             {
                 if (batchId <= 0)
@@ -1269,7 +1298,7 @@ namespace Mars.message.DataLayer
                     return -1;
                 }
 
-                string strJson = JsonConvert.SerializeObject(new { currentDBIdx = currentDB });
+                string strJson = JsonConvert.SerializeObject(new { currentDBIdx = currentDB, mode });
                 using (var httpClient = new System.Net.Http.HttpClient())
                 {
                     var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
@@ -1317,6 +1346,184 @@ namespace Mars.message.DataLayer
             public long batchId { get; set; }
             public int runNo { get; set; }
             public long markId { get; set; }
+        }
+
+        private sealed class FolderExecutionStartResponse
+        {
+            public long executionId { get; set; }
+            public int runNo { get; set; }
+            public long markId { get; set; }
+        }
+
+        /// <summary>
+        /// POST /MarsEngine/folder-executions/start
+        /// Creates one T_FOLDER_EXECUTION row and returns its LATEST_TEST_MARK_ID.
+        /// </summary>
+        public bool StartFolderExecution(
+            long folderId,
+            long storyboardId,
+            string currentDB,
+            string applicationId,
+            string mode,
+            bool continueOnError,
+            bool ignoreError,
+            string clientUuid,
+            out long executionId,
+            out long markId,
+            ref string strError)
+        {
+            executionId = 0;
+            markId = 0;
+            strError = null;
+            Logger.logBegin(nameof(StartFolderExecution), $"folderId:[{folderId}] sb:[{storyboardId}] db:[{currentDB}]");
+            try
+            {
+                if (folderId <= 0)
+                {
+                    strError = "folderId is required for folder execution start";
+                    Logger.Error(nameof(StartFolderExecution), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(currentDB))
+                    currentDB = currentDBIdx;
+                if (string.IsNullOrWhiteSpace(WebURLPrefix))
+                {
+                    strError = "API base url is empty. Provide callBackServer or configure MarsEngineSvc_url.";
+                    Logger.Error(nameof(StartFolderExecution), strError);
+                    return false;
+                }
+
+                bool isOk = false;
+                string strURL = BuildURL("MarsEngine/folder-executions/start", ref isOk, ref strError);
+                if (!isOk || string.IsNullOrWhiteSpace(strURL))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "BuildURL failed for folder execution start";
+                    Logger.Error(nameof(StartFolderExecution), strError);
+                    return false;
+                }
+
+                string strJson = JsonConvert.SerializeObject(new
+                {
+                    currentDBIdx = currentDB,
+                    folderId,
+                    storyboardId,
+                    applicationId,
+                    mode,
+                    continueOnError,
+                    ignoreError,
+                    clientUuid,
+                });
+                using (var httpClient = new System.Net.Http.HttpClient())
+                {
+                    var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
+                    HttpResponseMessage rsp = httpClient.PostAsync(strURL, httpContent).GetAwaiter().GetResult();
+                    string strData = rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    Logger.Info(nameof(StartFolderExecution),
+                        $"AFTER_HTTP_POST http={(int)rsp.StatusCode} body=[{strData}]");
+                    if (!rsp.IsSuccessStatusCode)
+                    {
+                        strError = $"folder execution start failed HTTP {(int)rsp.StatusCode}: {strData}";
+                        Logger.Error(nameof(StartFolderExecution), strError);
+                        return false;
+                    }
+
+                    var started = JsonConvert.DeserializeObject<FolderExecutionStartResponse>(strData);
+                    executionId = started == null ? 0 : started.executionId;
+                    markId = started == null ? 0 : started.markId;
+                    if (executionId <= 0 || markId <= 0)
+                    {
+                        strError = "folder execution start did not return executionId and markId";
+                        Logger.Error(nameof(StartFolderExecution), strError + "|" + strData);
+                        return false;
+                    }
+
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                strError = $"Exception in StartFolderExecution: {e.Message}";
+                Logger.Error(nameof(StartFolderExecution), strError, e);
+                return false;
+            }
+            finally
+            {
+                Logger.logEnd(nameof(StartFolderExecution), $"executionId={executionId}|markId={markId}");
+            }
+        }
+
+        /// <summary>
+        /// POST /MarsEngine/folder-executions/{executionId}/complete
+        /// Writes ENDED_AT and status on T_FOLDER_EXECUTION.
+        /// </summary>
+        public bool CompleteFolderExecution(long executionId, string currentDB, string status, string errorMessage, ref bool isOk, ref string strError)
+        {
+            isOk = false;
+            strError = null;
+            Logger.logBegin(nameof(CompleteFolderExecution), $"executionId:[{executionId}] status:[{status}]");
+            try
+            {
+                if (executionId <= 0)
+                {
+                    strError = "executionId is required for folder execution complete";
+                    Logger.Error(nameof(CompleteFolderExecution), strError);
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(currentDB))
+                    currentDB = currentDBIdx;
+                if (string.IsNullOrWhiteSpace(WebURLPrefix))
+                {
+                    strError = "API base url is empty.";
+                    Logger.Error(nameof(CompleteFolderExecution), strError);
+                    return false;
+                }
+
+                string strURL = BuildURL("MarsEngine/folder-executions/" + executionId + "/complete", ref isOk, ref strError);
+                if (!isOk || string.IsNullOrWhiteSpace(strURL))
+                {
+                    if (string.IsNullOrEmpty(strError))
+                        strError = "BuildURL failed for folder execution complete";
+                    Logger.Error(nameof(CompleteFolderExecution), strError);
+                    return false;
+                }
+
+                string strJson = JsonConvert.SerializeObject(new
+                {
+                    currentDBIdx = currentDB,
+                    status,
+                    errorMessage,
+                });
+                using (var httpClient = new System.Net.Http.HttpClient())
+                {
+                    var httpContent = new StringContent(strJson, Encoding.UTF8, "application/json");
+                    HttpResponseMessage rsp = httpClient.PostAsync(strURL, httpContent).GetAwaiter().GetResult();
+                    string strData = rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    Logger.Info(nameof(CompleteFolderExecution),
+                        $"AFTER_HTTP_POST http={(int)rsp.StatusCode} body=[{strData}]");
+                    if (!rsp.IsSuccessStatusCode)
+                    {
+                        strError = $"folder execution complete failed HTTP {(int)rsp.StatusCode}: {strData}";
+                        Logger.Error(nameof(CompleteFolderExecution), strError);
+                        isOk = false;
+                        return false;
+                    }
+
+                    isOk = true;
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                isOk = false;
+                strError = $"Exception in CompleteFolderExecution: {e.Message}";
+                Logger.Error(nameof(CompleteFolderExecution), strError, e);
+                return false;
+            }
+            finally
+            {
+                Logger.logEnd(nameof(CompleteFolderExecution), $"isOk={isOk}");
+            }
         }
 
         /// <summary>

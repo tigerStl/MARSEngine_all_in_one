@@ -24,7 +24,9 @@ using com.Mars.Constants;
 using System.Threading;
 using Mars.AutoTestingDriver.ErrorMessage;
 using Mars.message.DataLayer;
+using System.Drawing;
 using System.Windows.Forms;
+using Newtonsoft.Json.Linq;
 using Mars.message.Utility;
 using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
@@ -89,7 +91,15 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
         public static MarsClipboardURLPara TestStepsFromJsonInfo=null; // 临时的test step。从剪贴板中获取json字符串，然后转换的数据，包括一些参数
 
         public static MarsCITest TestStoryInfoFromCICmd = null;
+        internal static int CompletedCiCases { get; private set; }
         public static bool IsSilenceMode => TestStoryInfoFromCICmd == null ? false : true;
+
+        /// <summary>
+        /// CI 静默，以及 Folder / BatchFold：步骤错误不弹窗，由 RunFold 在结束后统一提示。
+        /// </summary>
+        public static bool HideRuntimeErrorDialog =>
+            AutoTestingDriverEntry.IsFoldOrBatchFoldMode
+            || (TestStoryInfoFromCICmd != null && TestStoryInfoFromCICmd.isOk);
 
         internal static string MarsTestRunMode = System.Configuration.ConfigurationManager.AppSettings["MarsTestMode"];
         public static string UseLocalPath = System.Configuration.ConfigurationManager.AppSettings["UseLocalPath"];
@@ -542,6 +552,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
         internal static bool ExecuteTestFromCI(ref string strError, ref bool isQuitMain)
         {
             Logger.logBegin("ExecuteTestFromCI");
+            CompletedCiCases = 0;
             /// 算法：
             /// 1， 获取application和storyboard的数据
             /// 2， 执行SB
@@ -865,7 +876,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 strStack = MarsErrorStacks.StackTraceDump();
                 MarsEnginer.windowsWrapper.SystemUtil.MarsWindowsAPIs.BringWindowToTop(MarsEnginer.windowsWrapper.SystemUtil.MarsWindowsAPIs.GetConsoleWindow());
                 int errorDeal = MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack,
-                    StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                    HideRuntimeErrorDialog);
                 //System.Windows.Forms.MessageBox.Show(new System.Windows.Forms.Form() { TopMost = true }, string.Format("Test cases failed, with Error:[{0}]", strError));
 
                 return false;
@@ -879,7 +890,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 MarsEnginer.windowsWrapper.SystemUtil.MarsWindowsAPIs.BringWindowToTop(MarsEnginer.windowsWrapper.SystemUtil.MarsWindowsAPIs.GetConsoleWindow());
                 //System.Windows.Forms.MessageBox.Show(new System.Windows.Forms.Form() { TopMost = true }, string.Format("Test cases failed, with Error:[{0}]", strError));
                 MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack,
-                    StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                    HideRuntimeErrorDialog);
 
                 return false;
             }
@@ -937,7 +948,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 strStack = MarsErrorStacks.StackTraceDump();
                 strAdv = "contact Marquis";
                 MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", strStack,
-                    StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                    HideRuntimeErrorDialog);
                 return false;
             }
 
@@ -1124,7 +1135,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 
                 strStack = MarsErrorStacks.StackTraceDump();
                 MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", 
-                    strStack, StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                    strStack, HideRuntimeErrorDialog);
                 //System.Windows.Forms.MessageBox.Show(new System.Windows.Forms.Form() { TopMost = true }, string.Format("Test cases failed, with Error:[{0}]", strError));
 
                 return false;
@@ -1167,7 +1178,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 strAdv = "Refresh and Restart the storyboard from MARS GUI and Try Again";                
                 strStack = MarsErrorStacks.StackTraceDump();
                 MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A", e.StackTrace,
-                    StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                    HideRuntimeErrorDialog);
                 //System.Windows.Forms.MessageBox.Show(new System.Windows.Forms.Form() { TopMost = true }, string.Format("Test cases failed, with Error:[{0}]", strError));
 
                 isOk = false;
@@ -1207,6 +1218,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
             int iCurrentIdx = 0;
             List<string> lstError = new List<string>();
             var x = lstAllStoryboardToExecute.OrderBy(p => p.AssignedTestObjectFromDB == null ? -1 : p.AssignedTestObjectFromDB.RUN_ORDER).ToList();
+            LoadFolderBreakpoints(strStoryboardId, strCurrentDB);
 
             if (x != null)
             {
@@ -1259,6 +1271,11 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                     {
                         isSkip = true;
                         continue;
+                    }
+                    if (!ContinuePastFolderBreakpoint(storyBoardInfo, strCurMarsAccount))
+                    {
+                        strError = BreakpointAbortMessage;
+                        return false;
                     }
                     currentStoryboardMgr.InitializeTestReportResult(
                         storyBoardInfo.AssignedTestObjectFromDB.TEST_CASE_ID, 
@@ -1364,13 +1381,17 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
 
                             // 单条 Fold，以及 BatchFold 但未 Ignore：不弹窗，中止本 Folder。
                             // BatchFold 且 Ignore：继续到下面的依赖更新，与普通 storyboard 同一位置调用。
-                            if (isFoldOrBatchFold && !(isBatchFolderStoryboard && isIgnore))
+                            if (isFoldOrBatchFold)
                             {
-                                Logger.Info("ExecuteTest",
-                                    $"Fold/BatchFold mode|skip dialog and abort this folder storyboard|runOrder={storyBoardInfo.AssignedTestObjectFromDB.RUN_ORDER}|error=[{strError}]");
-                                ConsoleLog.IntimeLog("\tFold/BatchFold: skip dialog, abort this folder. Error:[{0}]", strError);
-                                ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
-                                return false;
+                                MarkFolderStepFailed(storyBoardInfo, lstAllStoryboardToExecute, strCurrentDB);
+                                if (!(isBatchFolderStoryboard && isIgnore))
+                                {
+                                    Logger.Info("ExecuteTest",
+                                        $"Fold/BatchFold mode|skip dialog and abort this folder storyboard|runOrder={storyBoardInfo.AssignedTestObjectFromDB.RUN_ORDER}|error=[{strError}]");
+                                    ConsoleLog.IntimeLog("\tFold/BatchFold: skip dialog, abort this folder. Error:[{0}]", strError);
+                                    ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
+                                    return false;
+                                }
                             }
 
                             NotifyMarsForUpdate(currentStoryboardMgr.currentTestStoryboardIdAsInt);
@@ -1382,7 +1403,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                                 ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
                                 MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, strErrorPeg, strErrorObjName, 
                                     $"#{iErrorStepId}, {strErrorTestSTep}", strAdv, "N/A", strStack
-                                    , StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                    , HideRuntimeErrorDialog);
                                 //System.Windows.Forms.MessageBox.Show(string.Format("Test cases failed, with Error:[{0}]", strError), "ERROR", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error, System.Windows.Forms.MessageBoxDefaultButton.Button1, System.Windows.Forms.MessageBoxOptions.DefaultDesktopOnly);
                                 return false;
                             }
@@ -1399,7 +1420,7 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                                 if (!isBatchFolderStoryboard)
                                 {
                                     MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", "N/A", strAdv, "N/A",
-                                        strStack, StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                        strStack, HideRuntimeErrorDialog);
                                 }
                                 //System.Windows.Forms.MessageBox.Show(string.Format("Test cases failed, with Error:[{0}], and can't change depends storyboards \r\n{1}", strTmpError, strError), "ERROR", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error, System.Windows.Forms.MessageBoxDefaultButton.Button1, System.Windows.Forms.MessageBoxOptions.DefaultDesktopOnly);
                                 return false;
@@ -1430,6 +1451,11 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
 
                             currentStoryboardMgr.UpdateTestCaseLoopResult(storyBoardInfo.AssignedTestObjectFromDB.TEST_CASE_ID, 1, 1, "SUCCESS");
                             currentStoryboardMgr.UpdateTestReportResult(1, "SUCCESS");
+                            if (AutoTestingDriverEntry.IsFoldOrBatchFoldMode)
+                            {
+                                SetFolderStepAction(storyBoardInfo, "DONE", strCurrentDB);
+                            }
+                            if (IsSilenceMode) CompletedCiCases++;
                             if (iCurrentIdx % 5 == 0)
                                 NotifyMarsForUpdate(currentStoryboardMgr.currentTestStoryboardIdAsInt);
                             ExecutableTestCaseMgr.NotifyWebApplicationTestStoryBoardDetailIsDone(strUpdateStatusURL);
@@ -1493,6 +1519,286 @@ namespace Mars.AutoTestingDriver.ExecuteStoryboard
                 //获取它依赖的
 
             }
+        }
+
+        private sealed class FolderBreakpointSet
+        {
+            public HashSet<long> DetailIds = new HashSet<long>();
+            public bool AllSteps;
+            public string FolderName = "";
+        }
+
+        internal const string BreakpointAbortMessage = "breakpoint 中止";
+
+        private static readonly Dictionary<long, FolderBreakpointSet> breakpointsByStoryboard = new Dictionary<long, FolderBreakpointSet>();
+        private static FolderBreakpointSet activeBreakpoints;
+
+        /// <summary>
+        /// Set when the breakpoint dialog Exit button stops the current folder or batch.
+        /// Batch execution checks this and does not continue to the next folder.
+        /// </summary>
+        public static bool BreakpointAbortRequested { get; private set; }
+
+        public static void ResetBreakpointAbort()
+        {
+            BreakpointAbortRequested = false;
+        }
+
+        /// <summary>
+        /// Load breakpoints for one folder or batch-folder storyboard.
+        /// Called when the folder or batch folder list is known, before the steps run.
+        /// DBIdx is the database name sent to WebCore.
+        /// </summary>
+        public static void PrepareBreakpoints(string storyboardId, long folderId, bool isBatch, long batchId, string dbIdx)
+        {
+            if (!long.TryParse(storyboardId, out long sbId) || sbId <= 0 || string.IsNullOrWhiteSpace(dbIdx))
+            {
+                return;
+            }
+            bool ok = false;
+            string error = "";
+            string json = new MarsRESTfulApiClient(dbIdx).GetFolderStoryboardBreakpoints(
+                sbId,
+                folderId,
+                isBatch ? 1 : 0,
+                batchId,
+                ref ok,
+                ref error);
+            var parsed = new FolderBreakpointSet();
+            if (!ok || string.IsNullOrWhiteSpace(json))
+            {
+                Logger.Error("PrepareBreakpoints", error ?? "no breakpoint payload");
+                breakpointsByStoryboard[sbId] = parsed;
+                return;
+            }
+            try
+            {
+                JToken rootToken = JToken.Parse(json);
+                if (rootToken.Type == JTokenType.String)
+                {
+                    rootToken = JToken.Parse(rootToken.Value<string>() ?? "{}");
+                }
+                JArray list = rootToken["breakpoints"] as JArray ?? rootToken["Breakpoints"] as JArray;
+                if (list != null)
+                {
+                    foreach (JToken item in list)
+                    {
+                        long detailId = item.Value<long?>("storyboardDetailId")
+                            ?? item.Value<long?>("StoryboardDetailId")
+                            ?? 0;
+                        if (detailId == -1)
+                        {
+                            parsed.AllSteps = true;
+                        }
+                        else if (detailId > 0)
+                        {
+                            parsed.DetailIds.Add(detailId);
+                        }
+                        if (string.IsNullOrEmpty(parsed.FolderName))
+                        {
+                            parsed.FolderName = item.Value<string>("folderName")
+                                ?? item.Value<string>("FolderName")
+                                ?? "";
+                        }
+                    }
+                }
+                Logger.Info("PrepareBreakpoints",
+                    $"sb={sbId}|folder={folderId}|batch={batchId}|DBIdx={dbIdx}|steps={parsed.DetailIds.Count}|all={parsed.AllSteps}");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("PrepareBreakpoints", ex.Message, ex);
+            }
+            breakpointsByStoryboard[sbId] = parsed;
+        }
+
+        private static void LoadFolderBreakpoints(string storyboardId, string db)
+        {
+            activeBreakpoints = null;
+            if (!long.TryParse(storyboardId, out long sbId) || sbId <= 0)
+            {
+                return;
+            }
+            if (!breakpointsByStoryboard.TryGetValue(sbId, out FolderBreakpointSet cached))
+            {
+                PrepareBreakpoints(
+                    storyboardId,
+                    AutoTestingDriverEntry.ActiveFolderId,
+                    AutoTestingDriverEntry.ActiveFolderIsBatch,
+                    AutoTestingDriverEntry.ActiveBatchId,
+                    db);
+                breakpointsByStoryboard.TryGetValue(sbId, out cached);
+            }
+            activeBreakpoints = cached;
+        }
+
+        private static bool ContinuePastFolderBreakpoint(ExecutableTestStoryBoard step, string account)
+        {
+            var detail = step == null ? null : step.AssignedTestObjectFromDB;
+            long detailId = detail == null ? 0 : detail.STORYBOARD_DETAIL_ID;
+            if (detail == null || activeBreakpoints == null || detailId <= 0)
+            {
+                return true;
+            }
+            if (!activeBreakpoints.AllSteps && !activeBreakpoints.DetailIds.Contains(detailId))
+            {
+                return true;
+            }
+            string folderName = string.IsNullOrEmpty(activeBreakpoints.FolderName)
+                ? AutoTestingDriverEntry.ActiveFolderId.ToString()
+                : activeBreakpoints.FolderName;
+            string scope = AutoTestingDriverEntry.ActiveFolderIsBatch
+                ? $"Batch {AutoTestingDriverEntry.ActiveBatchId} / Folder {folderName} ({AutoTestingDriverEntry.ActiveFolderId})"
+                : $"Folder {folderName} ({AutoTestingDriverEntry.ActiveFolderId})";
+            string text = $"Breakpoint\r\nStoryboard: {detail.STORYBOARD_NAME}\r\n{scope}\r\nProject: {detail.PROJECT_NAME}\r\nStep: {detail.TEST_CASE_NAME}  #{detail.RUN_ORDER}\r\nStoryboard detail id: {detailId}";
+            if (!WaitForBreakpointResume(text))
+            {
+                BreakpointAbortRequested = true;
+                return false;
+            }
+            string error = "";
+            if (!AutoTestingDriverEntry.ReconnectTestMonitor(account, ref error) && !string.IsNullOrEmpty(error))
+            {
+                Logger.Error("ContinuePastFolderBreakpoint", error);
+            }
+            return true;
+        }
+
+        private static bool WaitForBreakpointResume(string text)
+        {
+            bool resumed = false;
+            Exception dialogError = null;
+            Thread dialogThread = new Thread(() =>
+            {
+                try
+                {
+                    using (Form form = new Form())
+                    {
+                        form.Text = "Breakpoint";
+                        form.StartPosition = FormStartPosition.CenterScreen;
+                        form.TopMost = true;
+                        form.Width = 560;
+                        form.Height = 300;
+                        form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                        form.MaximizeBox = false;
+                        form.MinimizeBox = false;
+                        Label label = new Label { Dock = DockStyle.Fill, Text = text, Padding = new Padding(16) };
+                        Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 56 };
+                        Button resume = new Button
+                        {
+                            Text = "Resume",
+                            DialogResult = DialogResult.OK,
+                            Size = new Size(96, 32)
+                        };
+                        Button exit = new Button
+                        {
+                            Text = "退出",
+                            DialogResult = DialogResult.Abort,
+                            Size = new Size(96, 32)
+                        };
+                        footer.Resize += (sender, args) =>
+                        {
+                            int y = (footer.ClientSize.Height - exit.Height) / 2;
+                            exit.Location = new Point(footer.ClientSize.Width - exit.Width - 16, y);
+                            resume.Location = new Point(exit.Left - resume.Width - 8, y);
+                        };
+                        footer.Controls.Add(resume);
+                        footer.Controls.Add(exit);
+                        form.Controls.Add(label);
+                        form.Controls.Add(footer);
+                        form.AcceptButton = resume;
+                        form.CancelButton = exit;
+                        resumed = form.ShowDialog() == DialogResult.OK;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    dialogError = ex;
+                }
+            });
+            dialogThread.SetApartmentState(ApartmentState.STA);
+            dialogThread.IsBackground = true;
+            dialogThread.Start();
+            dialogThread.Join();
+            if (dialogError != null)
+            {
+                Logger.Error("WaitForBreakpointResume", dialogError.Message, dialogError);
+                resumed = MessageBox.Show(
+                    text + "\r\n\r\nOK = Resume, Cancel = 退出",
+                    "Breakpoint",
+                    MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Information) == DialogResult.OK;
+            }
+            return resumed;
+        }
+
+        private static void SetFolderStepAction(ExecutableTestStoryBoard step, string action, string db)
+        {
+            if (step == null || step.AssignedTestObjectFromDB == null)
+            {
+                return;
+            }
+            string stored = string.Equals(action, "FAIL", StringComparison.OrdinalIgnoreCase) ? "FAILUE" : action;
+            step.AssignedTestObjectFromDB.DISPLAY_NAME = stored;
+            string error = "";
+            B_V_STORYBOARD_TEST_FULLVISION.UpdateDepends(
+                new[] { step.AssignedTestObjectFromDB },
+                stored,
+                stored,
+                ref error,
+                db);
+            if (!string.IsNullOrEmpty(error))
+            {
+                Logger.Error("SetFolderStepAction", $"{stored}|{error}");
+            }
+        }
+
+        private static void MarkFolderStepFailed(ExecutableTestStoryBoard step, List<ExecutableTestStoryBoard> all, string db)
+        {
+            SetFolderStepAction(step, "FAIL", db);
+            ExecutableTestStoryBoard login = FindLatestLoginStep(all, step);
+            if (login != null && !object.ReferenceEquals(login, step))
+            {
+                SetFolderStepAction(login, "RUN", db);
+            }
+        }
+
+        private static ExecutableTestStoryBoard FindLatestLoginStep(List<ExecutableTestStoryBoard> all, ExecutableTestStoryBoard current)
+        {
+            long currentOrder = current == null || current.AssignedTestObjectFromDB == null
+                ? long.MaxValue
+                : current.AssignedTestObjectFromDB.RUN_ORDER;
+            ExecutableTestStoryBoard best = null;
+            long bestOrder = long.MinValue;
+            if (all == null)
+            {
+                return null;
+            }
+            foreach (ExecutableTestStoryBoard item in all)
+            {
+                var row = item == null ? null : item.AssignedTestObjectFromDB;
+                if (row == null || !IsLoginTestCaseName(row.TEST_CASE_NAME))
+                {
+                    continue;
+                }
+                long order = row.RUN_ORDER;
+                if (order <= currentOrder && order >= bestOrder)
+                {
+                    best = item;
+                    bestOrder = order;
+                }
+            }
+            return best;
+        }
+
+        private static bool IsLoginTestCaseName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+            return name.IndexOf("login", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("logon", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool ChangeStoryboardAndItsDepends(ExecutableTestStoryBoard storyBoardInfo, 

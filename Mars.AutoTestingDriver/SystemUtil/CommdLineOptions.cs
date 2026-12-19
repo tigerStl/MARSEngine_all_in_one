@@ -9,6 +9,18 @@ namespace XmlCompareLib
     public class CommdLineOptions
     {
         Dictionary<string, string> opts = new Dictionary<string, string>();
+        // Preserve argv boundaries, including hyphens and spaces in storyboard names.
+        public bool TryInitForgePilot(string[] args)
+        {
+            if (args.Length % 2 != 0) return false;
+            for (int i = 0; i < args.Length; i += 2)
+            {
+                if (!args[i].StartsWith("-") || opts.ContainsKey(args[i])) return false;
+                opts.Add(args[i], args[i + 1]);
+            }
+            return true;
+        }
+
         public void init(string[] args)
         {
             string tmpStr = "";

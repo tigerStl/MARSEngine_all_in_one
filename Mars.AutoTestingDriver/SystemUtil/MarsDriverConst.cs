@@ -3,6 +3,7 @@ namespace Mars.AutoTestingDriver.SystemUtil
     public sealed class MarsDriverConst
     {
         public const string CURRENT_APPLICATION = "CURRENT_APPLICATION";
+        public const int exit_code_ForgePilot_Ok = 41;
 
         public const int exit_code_error_executeTestCaseFailed = 0,
                          exit_code_error_paraFormat            = -0x02;

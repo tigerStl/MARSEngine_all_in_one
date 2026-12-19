@@ -1319,11 +1319,11 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
             string strCurSubLoopVar = ""; /// 该值仅在sub-loop或者endsubloop时候变化
             bool isdotNetFrameworkEngineRequired = false;
 
-                if (isLoopMode)
-                {
-                    // 获取该 step 的数据
-                    Logger.Info("\t", string.Format("try to get loop var:[{0}]", loopStp[0].StepData));
-                    string strData = loopStp[0].StepData == null ? null : loopStp[0].StepData.DATA_VALUE; // 有可能 loopData 为空，为即时模式
+            if (isLoopMode)
+            {
+                // 获取该 step 的数据
+                Logger.Info("\t", string.Format("try to get loop var:[{0}]", loopStp[0].StepData));
+                string strData = loopStp[0].StepData == null ? null : loopStp[0].StepData.DATA_VALUE; // 有可能 loopData 为空，为即时模式
                 string strLoopValue = "";
                 loopJump.loopBeginRunOrder = loopStp[0].RunId;
                 loopJump.loopEndRunOrder   = loopStp[loopStp.Count - 1].RunId;
@@ -1461,7 +1461,7 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
                                         Logger.Error("RunTestStepOneByOne", strError);
                                         MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", strLastTestStep,
                                             strAdv, "N/A", strStack,
-                                            StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                            StoryboardExecute.HideRuntimeErrorDialog);
                                         return false;
                                     }
                                     else {
@@ -1474,7 +1474,7 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
                                         Logger.Error("RunTestStepOneByOne", strError);
                                         MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", strLastTestStep,
                                             strAdv, "N/A", strStack,
-                                            StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                            StoryboardExecute.HideRuntimeErrorDialog);
                                         return false;
                                     }
                                 }
@@ -1575,7 +1575,7 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
                                     strLastTestStep = $"{itmStp.Keyword}({itmStp.ObjectName},{itmStp.Row_Column ?? "N/A"},[{itmStp.StepData.DATA_VALUE}])";
                                     MarsErrorMessageBox.MarsErrorMessageBox.ShowMarsError(strError, "N/A", "N/A", strLastTestStep, 
                                         strAdv, "N/A", strStack,
-                                        StoryboardExecute.TestStoryInfoFromCICmd == null ? false : StoryboardExecute.TestStoryInfoFromCICmd.isOk);
+                                        StoryboardExecute.HideRuntimeErrorDialog);
                                     if (teststepDoneCallBack != null)
                                     {
                                         teststepDoneCallBack(itmStp, false, null, strError);
@@ -2154,6 +2154,8 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
                             Logger.Info("\t", $"4 returned data:{strDataReturned}");
                             #endregion
 
+                            #region 执行结束
+                            #endregion
                             if (!isOk)
                             {
                                 ///需要全屏幕截取，同时将信息存到记录中
@@ -2624,8 +2626,9 @@ namespace Mars.AutoTestingDriver.ExecuteTestcase
                                 if (APIEngineHelper.IsKeywordAPIIntegrated(itmStp.Keyword)) { 
                                     
                                 }
-
+                                #region 执行结束后的处理逻辑 开始
                                 //处理正确
+                                #endregion
                                 if ((string.Compare(SystemConstant.CNST_RESERVED_KEYWORD_CAPTUREVALUE, itmStp.Keyword, true) == 0)
                                     || (string.Compare(SystemConstant.CNST_RESERVED_KEYWORD_CAPTUREANDCOMPARE, itmStp.Keyword, true) == 0)
                                     || (string.Compare(SystemConstant.CNST_RESERVED_KEYWORD_CAPTUREANDCOMPAREBYKEY, itmStp.Keyword, true) == 0)
